@@ -2,7 +2,7 @@
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "MP3 Downloader",
   "version": "0.1.0",
-  "identifier": "com.github.gabri.mp3-downloader",
+  "identifier": "com.github.doughabriel.mp3-downloader",
   "build": {
     "frontendDist": "../dist",
     "beforeDevCommand": "npm run dev",

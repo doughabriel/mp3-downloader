@@ -7,15 +7,18 @@ interface Props {
   error: string | null
   onAlternativeSelect?: (videoId: string) => void
   selectedVideoId?: string | null
+  initialPreview?: Preview | null
 }
 
-export function Preview({ preview, analyzing, error, onAlternativeSelect, selectedVideoId }: Props) {
+export function Preview({ preview, analyzing, error, onAlternativeSelect, selectedVideoId, initialPreview }: Props) {
   const { t } = useI18n()
 
   const isSpotify = preview?.is_spotify
 
   // Determine if the "main" card (the big one) is currently selected
-  const isMainActive = preview?.video_id && selectedVideoId === preview.video_id
+  // For Spotify, we want to show the initial preview as the main card when no alternative is selected
+  const mainPreview = selectedVideoId ? preview : initialPreview ?? preview
+  const isMainActive = mainPreview?.video_id && selectedVideoId === mainPreview.video_id
 
   return (
     <section className="rounded-xl border border-slate-700 bg-slate-800/60 p-4">
@@ -36,44 +39,44 @@ export function Preview({ preview, analyzing, error, onAlternativeSelect, select
         <div
           className={`flex items-start gap-4 rounded-lg p-2 transition ${
             isSpotify && isMainActive ? 'ring-2 ring-blue-500 bg-blue-900/10' : ''
-          } ${isSpotify && preview.video_id ? 'cursor-pointer hover:bg-slate-700/30' : ''}`}
-          onClick={() => isSpotify && preview.video_id && onAlternativeSelect?.(preview.video_id)}
+          } ${isSpotify && mainPreview?.video_id ? 'cursor-pointer hover:bg-slate-700/30' : ''}`}
+          onClick={() => isSpotify && mainPreview?.video_id && onAlternativeSelect?.(mainPreview.video_id)}
         >
-          {preview.thumbnail_url && (
+          {mainPreview?.thumbnail_url && (
             <img
-              src={preview.thumbnail_url}
-              alt={preview.title ?? 'video'}
+              src={mainPreview.thumbnail_url}
+              alt={mainPreview.title ?? 'video'}
               className="h-24 w-40 flex-shrink-0 rounded-lg object-cover"
             />
           )}
           <div className="min-w-0 flex-1">
             <div className="flex items-start justify-between gap-2">
-              <p className="truncate text-base font-medium">{preview.title ?? '—'}</p>
+              <p className="truncate text-base font-medium">{mainPreview?.title ?? '—'}</p>
               {isSpotify && isMainActive && (
                  <span className="flex-shrink-0 rounded-full bg-blue-500 px-2 py-0.5 text-[10px] font-bold text-white uppercase tracking-wider">
                    {t('spotify_selected')}
                  </span>
               )}
             </div>
-            {preview.channel && (
+            {mainPreview?.channel && (
               <p className="mt-1 text-sm text-slate-400">
                 <span className="text-slate-500">{t('channel')}:</span>{' '}
-                {preview.channel}
+                {mainPreview.channel}
               </p>
             )}
-            {isSpotify && preview.source_url && (
+            {isSpotify && mainPreview?.source_url && (
               <p className="mt-1 text-xs text-slate-400">
-                <span className="text-slate-500">{t('spotify_source')}:</span>{' '}
-                Spotify
+                <span className="text-slate-500">{t('source')}:</span>{' '}
+                {t('spotify_source')}
               </p>
             )}
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <span className="rounded-full bg-slate-700 px-2 py-0.5 text-xs text-slate-300">
-                {t(preview.kind === 'playlist' ? 'type_playlist' : 'type_video')}
+                {t(mainPreview?.kind === 'playlist' ? 'type_playlist' : 'type_video')}
               </span>
-              {preview.duration_seconds != null && (
+              {mainPreview?.duration_seconds != null && (
                 <span className="text-xs text-slate-400">
-                  {t('duration')}: {formatDuration(preview.duration_seconds)}
+                  {t('duration')}: {formatDuration(mainPreview.duration_seconds)}
                 </span>
               )}
             </div>

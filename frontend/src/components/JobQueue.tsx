@@ -7,9 +7,12 @@ export type JobMeta = {
   job_id: string
   title: string
   url: string
+  bitrate: string
+  clean_title: boolean
+  selected_youtube_video_id: string | null
 }
 
-export type JobState = 'pending' | 'downloading' | 'converting' | 'done' | 'error'
+export type JobState = 'pending' | 'downloading' | 'converting' | 'done' | 'error' | 'retrying'
 
 export interface JobFinishedInfo {
   job_id: string
@@ -318,6 +321,7 @@ function StateBadge({ state }: { state: JobState }) {
     converting: [t('state_converting'), 'bg-amber-900/50 text-amber-300'],
     done: [t('state_done'), 'bg-green-900/50 text-green-300'],
     error: [t('state_error'), 'bg-red-900/50 text-red-300'],
+    retrying: [t('state_retrying'), 'bg-amber-900/50 text-amber-300'],
   }
   const [label, cls] = map[state]
   return <span className={`mt-0.5 inline-block rounded px-1.5 py-0.5 text-xs ${cls}`}>{label}</span>

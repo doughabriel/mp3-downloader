@@ -5,8 +5,8 @@
   "identifier": "com.github.doughabriel.mp3-downloader",
   "build": {
     "frontendDist": "../dist",
-    "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "npm run build"
+    "beforeDevCommand": "npm run dev --prefix frontend",
+    "beforeBuildCommand": "npm run build --prefix frontend"
   },
   "app": {
     "windows": [

@@ -47,6 +47,8 @@ export default function App() {
 
   // Selected YouTube video ID for Spotify alternatives
   const [selectedYoutubeVideoId, setSelectedYoutubeVideoId] = useState<string | null>(null)
+  // Keep original preview state for Spotify so user can return to #1 match
+  const [initialPreview, setInitialPreview] = useState<PreviewData | null>(null)
 
   // Settings panel visibility
   const [showSettings, setShowSettings] = useState(false)
@@ -118,6 +120,7 @@ export default function App() {
           // the user immediately sees which version is active.
           if (res.preview.kind === 'video' && res.preview.is_spotify && res.preview.video_id) {
             setSelectedYoutubeVideoId(res.preview.video_id)
+            setInitialPreview(res.preview)
           }
           if (res.preview.kind === 'playlist' && res.preview.playlist_items) {
             // Default: all tracks selected
@@ -153,6 +156,11 @@ export default function App() {
           title: alt.title || prev.title,
           channel: alt.channel || prev.channel,
           duration_seconds: alt.duration_seconds || prev.duration_seconds,
+          thumbnail_url: alt.thumbnail_url || prev.thumbnail_url,
+          // Preserve Spotify metadata so ID3 tags are embedded correctly
+          spotify_metadata: prev.spotify_metadata,
+          is_spotify: prev.is_spotify,
+          source_url: prev.source_url,
         } : null)
       }
     }
@@ -162,10 +170,17 @@ export default function App() {
     async (targetUrl: string) => {
       setBusy(true)
       try {
-        const res = await convert(url, bitrate, cleanTitle, userDownloadDir || undefined, selectedYoutubeVideoId || undefined)
+        const res = await convert(targetUrl, bitrate, cleanTitle, userDownloadDir || undefined, selectedYoutubeVideoId || undefined)
         if (res.ok) {
           setJobs((prev) => [
-            { job_id: res.job_id, title: preview?.title ?? targetUrl, url: targetUrl },
+            {
+              job_id: res.job_id,
+              title: preview?.title ?? targetUrl,
+              url: targetUrl,
+              bitrate,
+              clean_title: cleanTitle,
+              selected_youtube_video_id: selectedYoutubeVideoId || null
+            },
             ...prev,
           ])
           setJobStates((prev) => ({ ...prev, [res.job_id]: 'pending' }))
@@ -289,13 +304,9 @@ export default function App() {
   // One-click retry for a single errored job: re-launch the same URL.
   const retryJob = useCallback(
     (job: JobMeta) => {
+      // Keep job in queue with "error" state (waiting for retry) instead of removing it
+      setJobStates((prev) => ({ ...prev, [job.job_id]: 'error' as JobState }))
       void convertSingle(job.url)
-      setJobStates((prev) => {
-        const next = { ...prev }
-        delete next[job.job_id]
-        return next
-      })
-      setJobs((prev) => prev.filter((j) => j.job_id !== job.job_id))
     },
     [convertSingle],
   )
@@ -358,7 +369,7 @@ export default function App() {
             </>
           ) : (
             <>
-              <Preview preview={preview} analyzing={analyzing} error={previewError} selectedVideoId={selectedYoutubeVideoId ?? (preview?.kind === 'video' ? preview.video_id : undefined)} onAlternativeSelect={onAlternativeSelect} />
+              <Preview preview={preview} analyzing={analyzing} error={previewError} selectedVideoId={selectedYoutubeVideoId ?? (preview?.kind === 'video' ? preview.video_id : undefined)} onAlternativeSelect={onAlternativeSelect} initialPreview={initialPreview} />
 
               <ConvertOptions
                 bitrate={bitrate}

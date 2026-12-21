@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import ssl
 import urllib.request
 import urllib.error
 from typing import Any, Dict, List, Optional, Tuple
@@ -30,7 +31,11 @@ def _spotify_oembed(url: str) -> Optional[Dict[str, Any]]:
     oembed_url = f"https://open.spotify.com/oembed?url={url}"
     req = urllib.request.Request(oembed_url, headers={'User-Agent': _USER_AGENT})
     try:
-        with urllib.request.urlopen(req, timeout=10) as response:
+        # Create SSL context that doesn't verify certificates (for Spotify's certificate issues)
+        context = ssl.create_default_context()
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+        with urllib.request.urlopen(req, timeout=10, context=context) as response:
             return json.loads(response.read().decode())
     except (urllib.error.URLError, json.JSONDecodeError, ValueError) as e:
         log.warning("spotify: oembed failed for %s: %s", url, e)

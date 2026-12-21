@@ -1,0 +1,51 @@
+# ---------------- Secrets / configurazione locale -----------
+.env
+*.local
+
+# ---------------- Python ------------------------------------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+backend/venv/
+.pytest_cache/
+.mypy_cache/
+
+# ---------------- Node / Frontend ---------------------------
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+
+# ---------------- File generati (mai versionati) ------------
+# MP3, ZIP e file parziali prodotti dal converter.
+*.mp3
+*.zip
+temp/
+downloads/
+
+# ---------------- Log ---------------------------------------
+logs/
+*.log
+
+# ---------------- Build / packaging -------------------------
+dist/
+build/
+release/
+target/
+desktop/target/
+desktop/dist/
+
+# Runtime di packaging generato da scripts/build_portable_runtime.py
+# (Python portabile + ffmpeg + backend), mai versionato.
+src-tauri/python/
+src-tauri/bin/
+src-tauri/backend/
+
+# ---------------- Cache / vari ------------------------------
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

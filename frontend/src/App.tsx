@@ -1,0 +1,431 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Header } from './components/Header'
+import { LinkInput } from './components/LinkInput'
+import { Preview } from './components/Preview'
+import { ConvertOptions } from './components/ConvertOptions'
+import {
+  JobQueue,
+  type JobMeta,
+  type JobFinishedInfo,
+  type JobState,
+} from './components/JobQueue'
+import { PlaylistPreview } from './components/PlaylistPreview'
+import { PlaylistJobPanel } from './components/PlaylistJobPanel'
+import { HistoryPanel } from './components/HistoryPanel'
+import { SettingsPanel } from './components/SettingsPanel'
+import {
+  analyze,
+  convert,
+  convertPlaylist,
+  type Preview as PreviewData,
+} from './api'
+import { ApiError } from './api'
+import { API_BASE } from './apiBase'
+import { useHistory, type HistoryItem } from './useHistory'
+import { formatError } from './i18n/translations'
+import { useI18n } from './i18n/I18nProvider'
+
+type PlaylistJobRef = { job_id: string; title: string }
+
+export default function App() {
+  const { t } = useI18n()
+  const { add: addHistory } = useHistory()
+
+  // Toast state for download/save notifications
+  const [toast, setToast] = useState<{ message: string; visible: boolean }>({ message: '', visible: false })
+
+  const showToast = useCallback((msg: string) => {
+    setToast({ message: msg, visible: true })
+    setTimeout(() => setToast({ message: '', visible: false }), 5000)
+  }, [])
+
+  // Track jobs that need download notifications (maps job_id to download_dir)
+  const [downloadableJobs, setDownloadableJobs] = useState<Record<string, string>>({})
+
+  // User's configured download directory (from desktop settings)
+  const [userDownloadDir, setUserDownloadDir] = useState<string>('')
+
+  // Selected YouTube video ID for Spotify alternatives
+  const [selectedYoutubeVideoId, setSelectedYoutubeVideoId] = useState<string | null>(null)
+
+  // Settings panel visibility
+  const [showSettings, setShowSettings] = useState(false)
+
+  // ---- link + analysis ----
+  const [url, setUrl] = useState('')
+  const [preview, setPreview] = useState<PreviewData | null>(null)
+  const [analyzing, setAnalyzing] = useState(false)
+  const [previewError, setPreviewError] = useState<string | null>(null)
+
+  // ---- conversion options ----
+  const [bitrate, setBitrate] = useState('192')
+  const [cleanTitle, setCleanTitle] = useState(true)
+
+  // Load desktop settings on mount to get userDownloadDir
+  useEffect(() => {
+    const loadSettings = async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/desktop/settings`)
+        if (res.ok) {
+          const data = await res.json()
+          if (data.download_dir) {
+            setUserDownloadDir(data.download_dir)
+          }
+        }
+      } catch {
+        // Keep empty string as default
+      }
+    }
+    loadSettings()
+  }, [])
+
+  // ---- single-video queue ----
+  const [jobs, setJobs] = useState<JobMeta[]>([])
+  const [jobFilter, setJobFilter] = useState<'all' | 'error'>('all')
+  // Track job states for filtering (job_id -> state)
+  const [jobStates, setJobStates] = useState<Record<string, JobState>>({})
+
+  // ---- playlist flow ----
+  const [selected, setSelected] = useState<Set<number>>(new Set())
+  const [scope, setScope] = useState<'selected' | 'all'>('all')
+  const [playlistJobs, setPlaylistJobs] = useState<PlaylistJobRef[]>([])
+  const [busy, setBusy] = useState(false)
+
+  // Calculate total duration for playlist (used for size estimates)
+  const totalDurationSeconds = preview?.kind === 'playlist' && preview.playlist_items?.length
+    ? preview.playlist_items.reduce((sum, it) => sum + (it.duration_seconds ?? 0), 0)
+    : null
+
+  const resetFlow = useCallback(() => {
+    setPreview(null)
+    setPreviewError(null)
+    setSelected(new Set())
+    setSelectedYoutubeVideoId(null)
+    setPlaylistJobs([])
+  }, [])
+
+  const onAnalyze = useCallback(
+    async (value: string) => {
+      setBusy(true)
+      setAnalyzing(true)
+      resetFlow()
+      setUrl(value)
+      try {
+        const res = await analyze(value)
+        if (res.ok) {
+          setPreview(res.preview)
+          // For a single Spotify track, default-select the main YouTube match so
+          // the user immediately sees which version is active.
+          if (res.preview.kind === 'video' && res.preview.is_spotify && res.preview.video_id) {
+            setSelectedYoutubeVideoId(res.preview.video_id)
+          }
+          if (res.preview.kind === 'playlist' && res.preview.playlist_items) {
+            // Default: all tracks selected
+            setSelected(
+              new Set(res.preview.playlist_items.map((it) => it.index)),
+            )
+          }
+        } else {
+          setPreviewError(formatError('it', res.error_code, res.error_message))
+        }
+      } catch (e) {
+        setPreviewError(
+          e instanceof ApiError
+            ? formatError('it', e.code, e.message)
+            : String(e),
+        )
+      } finally {
+        setAnalyzing(false)
+        setBusy(false)
+      }
+    },
+    [resetFlow],
+  )
+
+  const onAlternativeSelect = useCallback((videoId: string) => {
+    setSelectedYoutubeVideoId(videoId)
+    // Update preview with selected alternative's details so the clean_title option applies
+    if (preview && preview.youtube_alternatives) {
+      const alt = preview.youtube_alternatives.find((a) => a.video_id === videoId)
+      if (alt) {
+        setPreview((prev) => prev ? {
+          ...prev,
+          title: alt.title || prev.title,
+          channel: alt.channel || prev.channel,
+          duration_seconds: alt.duration_seconds || prev.duration_seconds,
+        } : null)
+      }
+    }
+  }, [preview])
+
+  const convertSingle = useCallback(
+    async (targetUrl: string) => {
+      setBusy(true)
+      try {
+        const res = await convert(url, bitrate, cleanTitle, userDownloadDir || undefined, selectedYoutubeVideoId || undefined)
+        if (res.ok) {
+          setJobs((prev) => [
+            { job_id: res.job_id, title: preview?.title ?? targetUrl, url: targetUrl },
+            ...prev,
+          ])
+          setJobStates((prev) => ({ ...prev, [res.job_id]: 'pending' }))
+          setPreview(null)
+          setSelectedYoutubeVideoId(null)
+        } else {
+          setPreviewError(formatError('it', res.error_code, res.error_message))
+        }
+      } catch (e) {
+        setPreviewError(
+          e instanceof ApiError
+            ? formatError('it', e.code, e.message)
+            : String(e),
+        )
+      } finally {
+        setBusy(false)
+      }
+    },
+    [bitrate, cleanTitle, preview, userDownloadDir, selectedYoutubeVideoId],
+  )
+
+  const convertSelectedPlaylist = useCallback(
+    async (indexes: number[] | null) => {
+      if (!preview) return
+      setBusy(true)
+      try {
+        const res = await convertPlaylist(
+          url,
+          bitrate,
+          cleanTitle,
+          indexes,
+        )
+        if (res.ok) {
+          setPlaylistJobs((prev) => [
+            { job_id: res.job_id, title: preview.playlist_title ?? preview.title ?? 'Playlist' },
+            ...prev,
+          ])
+          setPreview(null)
+        } else {
+          setPreviewError(formatError('it', res.error_code, res.error_message))
+        }
+      } catch (e) {
+        setPreviewError(
+          e instanceof ApiError
+            ? formatError('it', e.code, e.message)
+            : String(e),
+        )
+      } finally {
+        setBusy(false)
+      }
+    },
+    [preview, url, bitrate, cleanTitle],
+  )
+
+  const onJobFinished = useCallback(
+    (info: JobFinishedInfo) => {
+      if (info.state === 'done' && info.result) {
+        const item: HistoryItem = {
+          title: info.result.title ?? info.title,
+          cover: info.result.cover_url,
+          downloaded_at: new Date().toISOString(),
+          url: info.url,
+          job_id: info.job_id,
+        }
+        addHistory(item)
+        // Store download_dir for download button callback
+        const downloadDir = info.result.download_dir
+        if (downloadDir) {
+          setDownloadableJobs((prev) => ({
+            ...prev,
+            [info.job_id]: downloadDir,
+          }))
+        }
+        // Remove completed job from the queue
+        setJobs((prev) => prev.filter((j) => j.job_id !== info.job_id))
+        setJobStates((prev) => {
+          const next = { ...prev }
+          delete next[info.job_id]
+          return next
+        })
+        // Show toast when download completes
+        if (info.result?.filename) {
+          const dir = info.result.download_dir || userDownloadDir || '…'
+          showToast(t('download_completed', { filename: info.result.filename, dir }))
+        }
+        // Note: notification also happens when user clicks Download, not only at conversion completion
+      }
+      if (info.state === 'error') {
+        // Keep errored jobs in the queue so the "Con errore" filter can find them.
+        setJobStates((prev) => ({ ...prev, [info.job_id]: 'error' }))
+      }
+      // Update state for filtering
+      if (info.state !== 'done' && info.state !== 'error') {
+        setJobStates((prev) => ({ ...prev, [info.job_id]: info.state }))
+      }
+    },
+    [addHistory, showToast, t, userDownloadDir],
+  )
+
+  // Called when a playlist conversion finishes (success or failure)
+  const handlePlaylistComplete = useCallback(
+    (state: 'done' | 'error', title: string) => {
+      if (state === 'done') {
+        const dir = userDownloadDir || '…'
+        showToast(t('playlist_done', { title, dir }))
+      }
+    },
+    [showToast, t, userDownloadDir],
+  )
+
+  // Called when user clicks "Download" on a finished job
+  const handleDownloadRequest = useCallback((job_id: string, filename: string, download_dir?: string) => {
+    const savedDir = download_dir || downloadableJobs[job_id] || ''
+    if (savedDir) {
+      showToast(t('download_started', { filename, dir: savedDir }))
+    } else {
+      showToast(t('download_started', { filename, dir: '...' }))
+    }
+  }, [downloadableJobs, showToast, t])
+
+  // One-click retry for a single errored job: re-launch the same URL.
+  const retryJob = useCallback(
+    (job: JobMeta) => {
+      void convertSingle(job.url)
+      setJobStates((prev) => {
+        const next = { ...prev }
+        delete next[job.job_id]
+        return next
+      })
+      setJobs((prev) => prev.filter((j) => j.job_id !== job.job_id))
+    },
+    [convertSingle],
+  )
+
+  const onRedownload = useCallback(
+    (item: HistoryItem) => {
+      void convertSingle(item.url)
+    },
+    [convertSingle],
+  )
+
+  const isPlaylist = preview?.kind === 'playlist'
+
+  return (
+    <div className="min-h-screen bg-slate-900 text-slate-100">
+      <Header onSettingsClick={() => setShowSettings(true)} />
+
+      <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
+        <div className="space-y-4">
+          <LinkInput value={url} onChange={setUrl} onAnalyze={onAnalyze} busy={busy} />
+
+          {isPlaylist && preview?.playlist_items ? (
+            <>
+              <PlaylistPreview
+                title={preview.playlist_title ?? preview.title ?? 'Playlist'}
+                items={preview.playlist_items}
+                cover={preview.thumbnail_url ?? null}
+                channel={preview.channel ?? null}
+                selected={selected}
+                onToggle={(i) =>
+                  setSelected((prev) => {
+                    const next = new Set(prev)
+                    if (next.has(i)) next.delete(i)
+                    else next.add(i)
+                    return next
+                  })
+                }
+                onToggleAll={(select) =>
+                  setSelected(
+                    select
+                      ? new Set(preview.playlist_items!.map((it) => it.index))
+                      : new Set(),
+                  )
+                }
+                scope={scope}
+                onScopeChange={setScope}
+                cleanTitle={cleanTitle}
+              />
+
+              <ConvertOptions
+                bitrate={bitrate}
+                onBitrateChange={setBitrate}
+                cleanTitle={cleanTitle}
+                onCleanTitleChange={setCleanTitle}
+                onConvert={() => void convertSelectedPlaylist(scope === 'selected' ? Array.from(selected) : null)}
+                canConvert={scope === 'all' || selected.size > 0}
+                isConverting={busy}
+                durationSeconds={totalDurationSeconds}
+              />
+            </>
+          ) : (
+            <>
+              <Preview preview={preview} analyzing={analyzing} error={previewError} selectedVideoId={selectedYoutubeVideoId ?? (preview?.kind === 'video' ? preview.video_id : undefined)} onAlternativeSelect={onAlternativeSelect} />
+
+              <ConvertOptions
+                bitrate={bitrate}
+                onBitrateChange={setBitrate}
+                cleanTitle={cleanTitle}
+                onCleanTitleChange={setCleanTitle}
+                onConvert={() => void convertSingle(preview?.video_id ?? url)}
+                canConvert={!!preview}
+                isConverting={analyzing || busy}
+                durationSeconds={preview?.duration_seconds ?? null}
+              />
+            </>
+          )}
+
+          <JobQueue
+            jobs={jobs}
+            onJobFinished={onJobFinished}
+            onDownloadRequested={handleDownloadRequest}
+            filterState={jobFilter}
+            jobStates={jobStates}
+            onFilterChange={setJobFilter}
+            onRetryJob={retryJob}
+          />
+
+          {playlistJobs.map((pj) => (
+            <PlaylistJobPanel
+              key={pj.job_id}
+              jobId={pj.job_id}
+              playlistTitle={pj.title}
+              onToast={showToast}
+              onComplete={(state) => handlePlaylistComplete(state, pj.title)}
+            />
+          ))}
+
+          <HistoryPanel onRedownload={onRedownload} />
+
+          {/* Settings panel - conditionally rendered as modal */}
+          {showSettings && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto">
+              {/* Backdrop */}
+              <div
+                className="fixed inset-0 bg-black/50"
+                onClick={() => setShowSettings(false)}
+              />
+              {/* Panel */}
+              <div className="relative bg-slate-900 rounded-xl border border-slate-700 max-w-md w-full mx-4 p-6 shadow-xl">
+                <button
+                  type="button"
+                  onClick={() => setShowSettings(false)}
+                  className="absolute top-3 right-3 rounded-md p-1.5 text-slate-400 hover:text-white hover:bg-slate-700"
+                  title={t('close')}
+                >
+                  ✕
+                </button>
+                <SettingsPanel />
+              </div>
+            </div>
+          )}
+
+          {/* Toast notification for download/save completion */}
+          {toast.visible && (
+            <div className="fixed bottom-4 right-4 z-50 max-w-xs rounded-lg bg-green-900/80 border border-green-700 px-4 py-3 text-sm font-medium text-green-200 shadow-lg animate-slide-up">
+              {toast.message}
+            </div>
+          )}
+        </div>
+      </main>
+    </div>
+  )
+}

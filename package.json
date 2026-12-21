@@ -1,0 +1,16 @@
+{
+  "name": "mp3-downloader",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "npm run --prefix frontend build",
+    "build:runtime": "py scripts/build_portable_runtime.py",
+    "build:all": "npm run build:runtime && npm run --prefix frontend build && npx tauri build"
+  },
+  "dependencies": {
+    "@tauri-apps/cli": "^2.13.0"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  }
+}

@@ -1,0 +1,62 @@
+"""Unit tests for title cleaning and file-name sanitisation."""
+
+from app.clean import clean_title, sanitize_filename
+
+
+def test_clean_removes_official_markers():
+    assert clean_title("Song (Official Video)") == "Song"
+    assert clean_title("Song [Official Audio]") == "Song"
+    assert clean_title("Song (Lyrics)") == "Song"
+    assert clean_title("Song [4K]") == "Song"
+    assert clean_title("Song [HD]") == "Song"
+    assert clean_title("Song (Music Video)") == "Song"
+    assert clean_title("Song (Live)") == "Song"
+    assert clean_title("Song (Remastered)") == "Song"
+    assert clean_title("Song (Explicit)") == "Song"
+
+
+def test_clean_keeps_meaningful_title():
+    # Nothing promotional -> unchanged.
+    assert clean_title("Bohemian Rhapsody") == "Bohemian Rhapsody"
+    # A meaningful parenthetical that is not a known promo marker stays.
+    assert clean_title("Song (feat. Artist)") == "Song (feat. Artist)"
+
+
+def test_clean_disabled_preserves_original():
+    assert clean_title("Song (Official Video)", enabled=False) == "Song (Official Video)"
+
+
+def test_clean_cleans_separators():
+    assert clean_title("Song - (Official Video)") == "Song"
+
+
+def test_clean_removes_pipe_trailers():
+    assert clean_title("Puya - Striga (feat. Inna) | Videoclip Oficial") == "Puya - Striga (feat. Inna)"
+    assert clean_title("Song | Music Video") == "Song"
+    assert clean_title("Song | Official") == "Song"
+    # Non-promotional pipe content is preserved.
+    assert clean_title("Song | Acoustic Version") == "Song | Acoustic Version"
+
+
+def test_sanitize_forbidden_chars():
+    assert sanitize_filename('a<b>c:d"e/f\\g|h?i*j') == "a b c d e f g h i j"
+
+
+def test_sanitize_reserved_names():
+    assert sanitize_filename("CON").startswith("_")
+    assert sanitize_filename("NUL").startswith("_")
+    assert sanitize_filename("AUX").startswith("_")
+
+
+def test_sanitize_trailing_dots_and_spaces():
+    assert sanitize_filename("Song...") == "Song"
+    assert sanitize_filename("Song   ") == "Song"
+
+
+def test_sanitize_length_limit():
+    long = "x" * 300
+    assert len(sanitize_filename(long)) <= 150
+
+
+def test_sanitize_empty():
+    assert sanitize_filename("") == "unknown"

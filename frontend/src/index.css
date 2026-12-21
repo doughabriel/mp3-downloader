@@ -1,0 +1,106 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    color-scheme: light;
+    background-color: #f8fafc;
+    color: #0f172a;
+  }
+  html.dark {
+    color-scheme: dark;
+    @apply bg-slate-900 text-slate-100;
+  }
+  body {
+    @apply antialiased;
+    background-color: #f8fafc;
+    color: #0f172a;
+  }
+  html.dark body {
+    @apply bg-slate-900 text-slate-100;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Light theme: remap the app's dark-slate utilities to light equivalents.
+   The .dark class is toggled on <html> by I18nProvider (localStorage-persisted).
+   --------------------------------------------------------------------------- */
+html:not(.dark) {
+  background-color: #f8fafc;
+}
+html:not(.dark) .bg-slate-950\/60 { background-color: rgba(248, 250, 252, 0.9); }
+html:not(.dark) .bg-slate-900\/40 { background-color: rgba(248, 250, 252, 0.75); }
+html:not(.dark) .bg-slate-900 { background-color: #f8fafc; }
+html:not(.dark) .bg-slate-800\/60 { background-color: rgba(255, 255, 255, 0.9); }
+html:not(.dark) .bg-slate-800 { background-color: #ffffff; }
+html:not(.dark) .bg-slate-700\/40 { background-color: rgba(226, 232, 240, 0.6); }
+html:not(.dark) .bg-slate-700 { background-color: #e2e8f0; }
+html:not(.dark) .bg-slate-600 { background-color: #cbd5e1; }
+html:not(.dark) .text-slate-100 { color: #0f172a; }
+html:not(.dark) .text-slate-200 { color: #1e293b; }
+html:not(.dark) .text-slate-300 { color: #334155; }
+html:not(.dark) .text-slate-400 { color: #475569; }
+html:not(.dark) .text-slate-500 { color: #64748b; }
+html:not(.dark) .border-slate-500 { border-color: #94a3b8; }
+html:not(.dark) .border-slate-600 { border-color: #cbd5e1; }
+html:not(.dark) .border-slate-700 { border-color: #e2e8f0; }
+html:not(.dark) .hover\:bg-slate-700:hover { background-color: #cbd5e1; }
+html:not(.dark) .hover\:bg-slate-600:hover { background-color: #94a3b8; }
+html:not(.dark) .bg-green-900\/30 { background-color: rgba(220, 252, 231, 0.9); }
+html:not(.dark) .border-green-700 { border-color: #86efac; }
+html:not(.dark) .text-green-300 { color: #15803d; }
+
+/* ---------------------------------------------------------------------------
+   CRITICAL: Error contrast for Light mode — avoid light text on light background.
+   Red on slate-100 (almost-white) is unreadable; use bordered dark-on-light instead.
+   --------------------------------------------------------------------------- */
+html:not(.dark) .bg-red-900\/40 { background-color: rgba(180, 30, 30, 0.15); }
+html:not(.dark) .text-red-300 { color: #ff0000; }
+html:not(.dark) .border-red-900\/60 { border-color: rgba(180, 30, 30, 0.6); }
+html:not(.dark) .hover\:bg-red-900\/40:hover { background-color: rgba(180, 30, 30, 0.25); }
+
+/* ---------------------------------------------------------------------------
+   Light mode panel utilities: ensure panels fill available space and have
+   proper visual separation without relying on dark-mode shadows.
+   --------------------------------------------------------------------------- */
+html:not(.dark) .rounded-xl { border-radius: 0.75rem; }
+html:not(.dark) .bg-slate-800\/60 { background-color: rgba(255, 255, 255, 0.9); }
+html:not(.dark) .border-slate-700 { border-color: #cbd5e1; }
+
+/* ---------------------------------------------------------------------------
+   Settings save confirmation in Light mode — must have visible contrast.
+   Use a light green background (not dark-green) for readability.
+   --------------------------------------------------------------------------- */
+html:not(.dark) .bg-green-900\/30 { background-color: rgba(220, 252, 231, 0.9); }
+html:not(.dark) .border-green-700 { border-color: #86efac; }
+html:not(.dark) .text-green-300 { color: #15803d; }
+
+/* ---------------------------------------------------------------------------
+   Hidden scrollbar: content stays horizontally scrollable (mouse wheel /
+   drag / keyboard) but the visible scrollbar is removed.
+   --------------------------------------------------------------------------- */
+.scrollbar-hidden {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.scrollbar-hidden::-webkit-scrollbar {
+  display: none;
+}
+
+/* ---------------------------------------------------------------------------
+   Toast slide-up animation for download notifications
+   --------------------------------------------------------------------------- */
+@keyframes slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.animate-slide-up {
+  animation: slide-up 0.3s ease-out;
+}

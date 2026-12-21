@@ -1,0 +1,176 @@
+// ---------------------------------------------------------------------------
+// Minimal API client. All calls target the backend on the configured port.
+// In development the Vite server (5173) calls the FastAPI backend (8000);
+// in production they are usually co-served.
+// ---------------------------------------------------------------------------
+
+import { API_BASE } from './apiBase'
+
+export interface PlaylistItem {
+  index: number
+  video_id?: string | null
+  title?: string | null
+  channel?: string | null
+  duration_seconds?: number | null
+  thumbnail_url?: string | null
+  url?: string | null
+}
+
+export interface YoutubeAlternative {
+  index: number
+  video_id?: string | null
+  title?: string | null
+  channel?: string | null
+  duration_seconds?: number | null
+  thumbnail_url?: string | null
+  url?: string | null
+}
+
+export interface Preview {
+  kind: string
+  video_id?: string | null
+  playlist_id?: string | null
+  title?: string | null
+  channel?: string | null
+  duration_seconds?: number | null
+  thumbnail_url?: string | null
+  description?: string | null
+  is_short?: boolean
+  // Spotify-related fields
+  is_spotify?: boolean
+  source_url?: string | null
+  youtube_alternatives?: YoutubeAlternative[] | null
+  // Playlist-only fields
+  playlist_title?: string | null
+  playlist_count?: number | null
+  playlist_items?: PlaylistItem[] | null
+}
+
+export interface ConvertResult {
+  job_id: string
+  filename: string
+  title: string
+  channel: string | null
+  bitrate_kbps: string
+  duration_seconds: number | null
+  has_cover: boolean
+  has_album: boolean
+  cover_url: string | null
+  url?: string | null
+}
+
+export interface TrackState {
+  track_id: string
+  video_id?: string | null
+  index: number
+  title?: string | null
+  channel?: string | null
+  duration_seconds?: number | null
+  thumbnail_url?: string | null
+  url?: string | null
+  state: 'pending' | 'downloading' | 'converting' | 'done' | 'error'
+  progress: number
+  error_code?: string | null
+  error_message?: string | null
+  filename?: string | null
+  has_cover?: boolean
+}
+
+export class ApiError extends Error {
+  code: string
+  constructor(code: string, message: string) {
+    super(message)
+    this.code = code
+  }
+}
+
+async function post<T>(path: string, body: unknown): Promise<T> {
+  const url = `${API_BASE}${path}`
+  let res: Response
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  } catch (e) {
+    // Network error - backend likely not running
+    throw new ApiError('network', `Errore di rete chiamando ${url}. Dettaglio: ${(e as Error).message}`)
+  }
+  let data: unknown
+  try {
+    data = await res.json()
+  } catch {
+    data = null
+  }
+  if (!res.ok) {
+    const detail = (data as { detail?: string })?.detail
+    const msg = detail ?? `HTTP ${res.status} chiamando ${url}`
+    // Segnala l'errore al backend per il logging (modalità desktop)
+    try {
+      await fetch(`${API_BASE}/api/frontend/error`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url,
+          method: 'POST',
+          status: res.status,
+          message: msg,
+        }),
+      })
+    } catch (logErr) {
+      // Non bloccare l'UI se il logging fallisce
+      console.warn('Impossibile segnalare errore al backend: ' + (logErr as Error).message)
+    }
+    throw new ApiError('http_' + res.status, msg)
+  }
+  return data as T
+}
+
+export async function analyze(url: string): Promise<{ ok: true; preview: Preview } | { ok: false; error_code: string; error_message: string }> {
+  return post('/api/analyze', { url })
+}
+
+export async function convert(
+  url: string,
+  bitrateKbps: string,
+  cleanTitle: boolean,
+  downloadDir?: string,
+  youtubeVideoId?: string,
+): Promise<{ ok: true; job_id: string } | { ok: false; error_code: string; error_message: string }> {
+  return post('/api/convert', { url, bitrate_kbps: bitrateKbps, clean_title: cleanTitle, download_dir: downloadDir, youtube_video_id: youtubeVideoId })
+}
+
+export async function convertPlaylist(
+  url: string,
+  bitrateKbps: string,
+  cleanTitle: boolean,
+  trackIndexes: number[] | null,
+): Promise<{ ok: true; job_id: string; tracks: number } | { ok: false; error_code: string; error_message: string }> {
+  return post('/api/playlist/convert', {
+    url,
+    bitrate_kbps: bitrateKbps,
+    clean_title: cleanTitle,
+    track_indexes: trackIndexes,
+  })
+}
+
+export function jobEventsUrl(jobId: string): string {
+  return `${API_BASE}/api/jobs/${jobId}/events`
+}
+
+export function downloadUrl(jobId: string): string {
+  return `${API_BASE}/api/download/${jobId}`
+}
+
+export function playlistZipUrl(jobId: string): string {
+  return `${API_BASE}/api/playlist/${jobId}/zip`
+}
+
+export async function retryFailedTracks(jobId: string): Promise<{ ok: boolean; retried: number }> {
+  return post(`/api/playlist/${jobId}/retry`, {})
+}
+
+export function playlistTrackUrl(jobId: string, trackId: string): string {
+  return `${API_BASE}/api/playlist/${jobId}/track/${trackId}`
+}

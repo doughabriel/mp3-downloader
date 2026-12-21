@@ -8,7 +8,7 @@ Attualmente è supportata solo la versione **0.1.0**.
 
 Se scopri una vulnerabilità di sicurezza, per favore **non aprire un issue pubblico**. Invece:
 
-1. Invia un'email a [security@doughabriel.com](mailto:security@doughabriel.com)
+1. Invia un'email a [gabriel.balcan47@gmail.com](mailto:gabriel.balcan47@gmail.com)
 2. Oppure usa la funzione "Report a vulnerability" di GitHub (se disponibile)
 
 ## Cosa includere nella segnalazione

@@ -51,6 +51,7 @@ Thumbs.db
 .vscode/
 *.sublime-workspace
 *.sublime-project
+.claude/
 
 # ---------------- Python ------------------------------------
 __pycache__/

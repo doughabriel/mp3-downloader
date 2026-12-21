@@ -33,6 +33,12 @@ from .config import Settings
 from .cookies import CookieSource, cookie_source_for_mode
 from .logging_setup import get_logger
 from .validate import normalize_single_video_url
+from .spotify import (
+    extract_spotify_track_info,
+    search_youtube_alternatives,
+    rank_youtube_alternatives,
+    embed_spotify_tags,
+)
 import re
 import json
 import urllib.request
@@ -341,6 +347,8 @@ class Track:
     error_message: str | None = None
     filename: str | None = None
     has_cover: bool = False
+    is_spotify: bool = False
+    spotify_metadata: dict[str, Any] | None = None
 
     def payload(self) -> dict[str, Any]:
         return {
@@ -1133,6 +1141,8 @@ class MediaEngine:
                 channel=it.get("channel"),
                 duration_seconds=it.get("duration_seconds"),
                 thumbnail_url=it.get("thumbnail_url"),
+                is_spotify=preview.get("is_spotify", False),
+                spotify_metadata=preview.get("spotify_metadata"),
             )
             pjob.tracks[t.key] = t
         with self._jobs_lock:
@@ -1270,11 +1280,18 @@ class MediaEngine:
 
             preview = {"title": track.title, "channel": track.channel, "duration_seconds": track.duration_seconds}
             title_tag, artist, album = self._resolve_tags(preview, info, pjob.clean_title)
-            await asyncio.to_thread(
-                self._embed_metadata, raw_audio, final_tmp,
-                cover_jpg if have_cover else None,
-                title=title_tag, artist=artist, album=album,
-            )
+
+            # If this is a Spotify track, embed Spotify metadata with cover
+            if track.is_spotify and hasattr(track, 'spotify_metadata'):
+                # Use the Spotify metadata for ID3 tags
+                embed_spotify_tags(str(final_tmp), track.spotify_metadata)
+            else:
+                # Standard YouTube/other metadata embedding
+                await asyncio.to_thread(
+                    self._embed_metadata, raw_audio, final_tmp,
+                    cover_jpg if have_cover else None,
+                    title=title_tag, artist=artist, album=album,
+                )
             self._unmark_active(final_tmp)
 
             base = clean_mod.sanitize_filename(title_tag or "unknown")

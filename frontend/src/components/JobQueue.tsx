@@ -10,6 +10,7 @@ export type JobMeta = {
   bitrate: string
   clean_title: boolean
   selected_youtube_video_id: string | null
+  thumbnail_url?: string | null
 }
 
 export type JobState = 'pending' | 'downloading' | 'converting' | 'done' | 'error' | 'retrying'
@@ -260,11 +261,12 @@ function JobRow({ meta, onFinished, onDownloadRequested, onRetry }: JobRowProps)
     }
   }
 
+  const coverSrc = result?.cover_url || meta.thumbnail_url || undefined
   return (
     <li className="rounded-lg border border-slate-700 bg-slate-900/40 px-3 py-2">
       <div className="flex items-center gap-3">
-        {result?.cover_url ? (
-          <img src={result.cover_url} alt="" className="h-10 w-10 flex-shrink-0 rounded object-cover" />
+        {coverSrc ? (
+          <img src={coverSrc} alt="" className="h-10 w-10 flex-shrink-0 rounded object-cover" />
         ) : (
           <div className="h-10 w-10 flex-shrink-0 rounded bg-slate-700" />
         )}

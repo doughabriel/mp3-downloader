@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useI18n } from '../i18n/I18nProvider'
-import { API_BASE } from '../apiBase'
+import { getApiBase } from '../apiBase'
 
 /**
  * Returns the default download directory for the current platform.
@@ -39,7 +39,7 @@ export function SettingsPanel() {
   useEffect(() => {
     const loadSettings = async () => {
       try {
-        const res = await fetch(`${API_BASE}/api/desktop/settings`)
+        const res = await fetch(`${getApiBase()}/api/desktop/settings`)
         if (res.ok) {
           const data = await res.json()
           setSettings(data)
@@ -63,7 +63,7 @@ export function SettingsPanel() {
 
   const save = async () => {
     if (!settings) return
-    const res = await fetch(`${API_BASE}/api/desktop/settings`, {
+    const res = await fetch(`${getApiBase()}/api/desktop/settings`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...settings, download_dir: selectedFolder }),

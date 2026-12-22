@@ -38,6 +38,37 @@ def test_clean_removes_pipe_trailers():
     assert clean_title("Song | Acoustic Version") == "Song | Acoustic Version"
 
 
+def test_clean_removes_emoji_but_keeps_diacritics():
+    assert clean_title("Costel Biju 💣 Bum am aparut | Official Video") == "Costel Biju Bum am aparut"
+    # Diacritics are preserved (no aggressive non-ASCII strip).
+    assert clean_title("Cântec românesc (Live)") == "Cântec românesc"
+
+
+def test_clean_removes_year_suffixed_tags():
+    assert clean_title("Song [Official Video] 2022") == "Song"
+    # A plain year without a promo tag is kept.
+    assert clean_title("Song [2024]") == "Song [2024]"
+
+
+def test_clean_dedups_artist():
+    assert clean_title("Artist - Artist - Song (Official Audio)") == "Artist - Song"
+
+
+def test_clean_removes_bass_boosted_and_4k():
+    assert clean_title("Artist - Song (BASS BOOSTED)") == "Artist - Song"
+    assert clean_title("Artist - Song [4K]") == "Artist - Song"
+
+
+def test_clean_removes_video_oficial():
+    assert clean_title("Tzanca Uraganu - Numele meu [video oficial]") == "Tzanca Uraganu - Numele meu"
+    assert clean_title("Song [video oficial]") == "Song"
+    assert clean_title("Song [VIDEO OFICIAL]") == "Song"
+
+
+def test_clean_removes_emoji_and_variation_selector():
+    assert clean_title("COSTEL BIJU Bum am aparut NEW LIVE 2022 Show Man 💿 🎛️") == "COSTEL BIJU Bum am aparut NEW LIVE 2022 Show Man"
+
+
 def test_sanitize_forbidden_chars():
     assert sanitize_filename('a<b>c:d"e/f\\g|h?i*j') == "a b c d e f g h i j"
 

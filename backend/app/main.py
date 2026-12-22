@@ -240,7 +240,13 @@ async def analyze(request: Request, payload: AnalyzeRequest) -> dict:
 async def convert(request: Request, payload: ConvertRequest) -> dict:
     _guard_rate_limit(request, "convert")
     try:
-        engine._validate_single(payload.url)
+        # If we have a youtube_video_id (for Spotify alternatives), validate that YouTube URL instead
+        # of the original Spotify URL which would fail validation
+        if payload.youtube_video_id:
+            youtube_url = f"https://www.youtube.com/watch?v={payload.youtube_video_id}"
+            engine._validate_single(youtube_url)
+        else:
+            engine._validate_single(payload.url)
     except MediaError as exc:
         # A playlist URL reaching the single-video endpoint: report it, the UI
         # will switch to the playlist flow after a playlist /api/analyze.

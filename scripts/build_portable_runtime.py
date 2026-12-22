@@ -6,10 +6,13 @@ Produces `src-tauri/resources/`:
   backend/  the FastAPI backend source (app/, requirements.txt)
 
 The bundled Python is NOT a venv (a venv is a machine-specific stub that only
-works next to its base install). Instead we ship a real, self-contained CPython
-copy: its stdlib + site-packages, so `python.exe -m uvicorn` runs on a clean PC
-with no Python installed. yt-dlp stays pip-updatable in place because pip +
-site-packages travel with it (and the NSIS install is user-writable).
+works next to its base install). Instead we ship a faithful copy of the base
+CPython install (its stdlib `Lib/` + interpreter DLLs) plus the venv's
+site-packages, so `python.exe -m uvicorn` runs on a clean PC with no Python
+installed. The Tauri sidecar sets PYTHONHOME to this dir, which makes CPython
+use `Lib/` here as its stdlib and `Lib/site-packages` for third-party packages.
+yt-dlp stays pip-updatable in place because pip + site-packages travel with it
+(and the NSIS install is user-writable).
 
 Idempotent: each target dir is wiped before it is repopulated.
 """
@@ -29,7 +32,7 @@ RES_DIRS = ("python", "backend", "bin")             # what tauri.conf.json bundl
 # Python stdlib pieces that are dev-only / bloat; safe to drop for a runtime.
 LIB_SKIP_DIRS = {
     "test", "idlelib", "lib2to3", "tkinter", "turtledemo",
-    "ensurepip", "unittest", "pydoc_data",
+    "ensurepip", "unittest", "pydoc_data", "tcl", "tk",
 }
 
 
@@ -53,11 +56,11 @@ def _copy_runtime(base: Path, dst: Path) -> None:
     print(f"[runtime] base CPython: {base}")
     dst.mkdir(parents=True, exist_ok=True)
 
+    # Interpreter + its core DLLs (python3.dll, python3NN.dll, VC runtime).
     for name in ("python.exe", "pythonw.exe"):
         src = base / name
         if src.exists():
             shutil.copy2(src, dst / name)
-    # Core interpreter DLLs + VC runtime.
     for p in base.glob("python3*.dll"):
         shutil.copy2(p, dst / p.name)
     for name in ("vcruntime140.dll", "vcruntime140_1.dll"):
@@ -65,33 +68,48 @@ def _copy_runtime(base: Path, dst: Path) -> None:
         if src.exists():
             shutil.copy2(src, dst / name)
 
-    # C extension modules (_socket, _ssl, ...).
-    shutil.copytree(base / "DLLs", dst / "DLLs", dirs_exist_ok=True)
+    # C extension modules (_socket, _ssl, libcrypto/libssl, ...).
+    dlls_dir = base / "DLLs"
+    if dlls_dir.exists():
+        shutil.copytree(dlls_dir, dst / "DLLs", dirs_exist_ok=True)
 
-    # Standard library (minus dev-only / bloat), then site-packages from the venv.
+    # Standard library. A real CPython install keeps it in <base>/Lib; MSYS2
+    # keeps it in <parent>/lib/pythonX.Y. Handle both, then place it in dst/Lib
+    # (the layout a portable CPython copy uses, resolved via PYTHONHOME).
+    lib_src = base / "Lib"
+    if not lib_src.exists():
+        lib_src = base.parent / "lib" / "python3.12"
     lib_dst = dst / "Lib"
     lib_dst.mkdir(parents=True, exist_ok=True)
     copied = 0
-    for item in (base / "Lib").iterdir():
+    for item in lib_src.iterdir():
         if item.name in LIB_SKIP_DIRS or item.name.endswith(".pyc"):
             continue
-        if item.name == "turtle.py":
-            continue
         target = lib_dst / item.name
+        if item.name == "site-packages":
+            continue  # supplied from the venv below
         if item.is_dir():
             shutil.copytree(item, target, dirs_exist_ok=True)
         else:
             shutil.copy2(item, target)
         copied += 1
-    print(f"[runtime] copied {copied} stdlib entries")
+    print(f"[runtime] copied {copied} stdlib entries to Lib/")
 
+    # Overlay the venv's site-packages onto the portable runtime.
     sp = lib_dst / "site-packages"
     if sp.exists():
         shutil.rmtree(sp)
     shutil.copytree(VENV / "Lib" / "site-packages", sp)
+    # Drop test/tooling packages that are not needed at runtime.
+    for item in sp.iterdir():
+        if item.name in {"pytest", "pygments", "pip"} or item.name.startswith("_pytest"):
+            if item.is_dir():
+                shutil.rmtree(item)
+            else:
+                item.unlink()
     print(f"[runtime] site-packages -> {sp}")
 
-    # Drop __pycache__ to save space (regenerated on import).
+    # Drop __pycache__ / .pyc to save space (regenerated on import).
     for pyc in list(dst.rglob("__pycache__")):
         shutil.rmtree(pyc, ignore_errors=True)
     for pyc in dst.rglob("*.pyc"):

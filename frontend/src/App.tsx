@@ -20,7 +20,7 @@ import {
   type Preview as PreviewData,
 } from './api'
 import { ApiError } from './api'
-import { API_BASE } from './apiBase'
+import { getApiBase } from './apiBase'
 import { useHistory, type HistoryItem } from './useHistory'
 import { formatError } from './i18n/translations'
 import { useI18n } from './i18n/I18nProvider'
@@ -67,7 +67,7 @@ export default function App() {
   useEffect(() => {
     const loadSettings = async () => {
       try {
-        const res = await fetch(`${API_BASE}/api/desktop/settings`)
+        const res = await fetch(`${getApiBase()}/api/desktop/settings`)
         if (res.ok) {
           const data = await res.json()
           if (data.download_dir) {
@@ -103,6 +103,7 @@ export default function App() {
     setPreviewError(null)
     setSelected(new Set())
     setSelectedYoutubeVideoId(null)
+    setInitialPreview(null)
     setPlaylistJobs([])
   }, [])
 
@@ -145,47 +146,42 @@ export default function App() {
     [resetFlow],
   )
 
-  const onAlternativeSelect = useCallback((videoId: string) => {
-    setSelectedYoutubeVideoId(videoId)
-    // Update preview with selected alternative's details so the clean_title option applies
-    if (preview && preview.youtube_alternatives) {
-      const alt = preview.youtube_alternatives.find((a) => a.video_id === videoId)
-      if (alt) {
-        setPreview((prev) => prev ? {
-          ...prev,
-          title: alt.title || prev.title,
-          channel: alt.channel || prev.channel,
-          duration_seconds: alt.duration_seconds || prev.duration_seconds,
-          thumbnail_url: alt.thumbnail_url || prev.thumbnail_url,
-          // Preserve Spotify metadata so ID3 tags are embedded correctly
-          spotify_metadata: prev.spotify_metadata,
-          is_spotify: prev.is_spotify,
-          source_url: prev.source_url,
-        } : null)
-      }
-    }
-  }, [preview])
-
+  // Convert button click - keep preview state intact during conversion.
+  // An explicit override (used by retry) pins the video id + title + thumb
+  // that the original job used, instead of reading the live preview state.
   const convertSingle = useCallback(
-    async (targetUrl: string) => {
+    async (targetUrl: string, override?: { videoId?: string | null; title?: string; thumb?: string | null }) => {
       setBusy(true)
       try {
-        const res = await convert(targetUrl, bitrate, cleanTitle, userDownloadDir || undefined, selectedYoutubeVideoId || undefined)
+        const videoId = override?.videoId !== undefined ? override.videoId : selectedYoutubeVideoId
+        // For Spotify tracks with a selected alternative, use the YouTube video URL
+        // instead of the original Spotify URL so validation passes
+        let convertUrl = targetUrl
+        const selectedAlt = preview?.youtube_alternatives?.find((alt) => alt.video_id === videoId)
+        const title = override?.title ?? selectedAlt?.title ?? preview?.title ?? targetUrl
+        const thumb = override?.thumb ?? selectedAlt?.thumbnail_url ?? preview?.thumbnail_url ?? null
+        if (videoId && targetUrl.includes('spotify.com')) {
+          convertUrl = `https://www.youtube.com/watch?v=${videoId}`
+        }
+
+        const res = await convert(convertUrl, bitrate, cleanTitle, userDownloadDir || undefined, videoId || undefined)
         if (res.ok) {
           setJobs((prev) => [
             {
               job_id: res.job_id,
-              title: preview?.title ?? targetUrl,
+              // The queue must show the ACTUAL video that will be downloaded:
+              // the selected alternative's title/thumb, falling back to the main match.
+              title,
+              thumbnail_url: thumb,
               url: targetUrl,
               bitrate,
               clean_title: cleanTitle,
-              selected_youtube_video_id: selectedYoutubeVideoId || null
+              selected_youtube_video_id: videoId || null
             },
             ...prev,
           ])
           setJobStates((prev) => ({ ...prev, [res.job_id]: 'pending' }))
-          setPreview(null)
-          setSelectedYoutubeVideoId(null)
+          // Keep preview state intact during conversion
         } else {
           setPreviewError(formatError('it', res.error_code, res.error_message))
         }
@@ -201,6 +197,12 @@ export default function App() {
     },
     [bitrate, cleanTitle, preview, userDownloadDir, selectedYoutubeVideoId],
   )
+
+  const onAlternativeSelect = useCallback((videoId: string) => {
+    setSelectedYoutubeVideoId(videoId)
+    // Don't overwrite preview state - keep initialPreview intact
+    // The Preview component will use selectedVideoId to show the alternative
+  }, [preview])
 
   const convertSelectedPlaylist = useCallback(
     async (indexes: number[] | null) => {
@@ -306,7 +308,11 @@ export default function App() {
     (job: JobMeta) => {
       // Keep job in queue with "error" state (waiting for retry) instead of removing it
       setJobStates((prev) => ({ ...prev, [job.job_id]: 'error' as JobState }))
-      void convertSingle(job.url)
+      void convertSingle(job.url, {
+        videoId: job.selected_youtube_video_id,
+        title: job.title,
+        thumb: job.thumbnail_url ?? null,
+      })
     },
     [convertSingle],
   )
@@ -369,14 +375,14 @@ export default function App() {
             </>
           ) : (
             <>
-              <Preview preview={preview} analyzing={analyzing} error={previewError} selectedVideoId={selectedYoutubeVideoId ?? (preview?.kind === 'video' ? preview.video_id : undefined)} onAlternativeSelect={onAlternativeSelect} initialPreview={initialPreview} />
+              <Preview preview={preview} analyzing={analyzing} error={previewError} selectedVideoId={selectedYoutubeVideoId ?? (preview?.kind === 'video' ? preview.video_id : undefined)} onAlternativeSelect={onAlternativeSelect} initialPreview={initialPreview} cleanTitle={cleanTitle} />
 
               <ConvertOptions
                 bitrate={bitrate}
                 onBitrateChange={setBitrate}
                 cleanTitle={cleanTitle}
                 onCleanTitleChange={setCleanTitle}
-                onConvert={() => void convertSingle(preview?.video_id ?? url)}
+                onConvert={() => void convertSingle(preview?.video_id ? `https://www.youtube.com/watch?v=${preview.video_id}` : url)}
                 canConvert={!!preview}
                 isConverting={analyzing || busy}
                 durationSeconds={preview?.duration_seconds ?? null}
@@ -404,7 +410,7 @@ export default function App() {
             />
           ))}
 
-          <HistoryPanel onRedownload={onRedownload} />
+          <HistoryPanel onRedownload={onRedownload} cleanTitle={cleanTitle} />
 
           {/* Settings panel - conditionally rendered as modal */}
           {showSettings && (

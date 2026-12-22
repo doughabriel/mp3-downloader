@@ -4,7 +4,7 @@
 // in production they are usually co-served.
 // ---------------------------------------------------------------------------
 
-import { API_BASE } from './apiBase'
+import { getApiBase } from './apiBase'
 
 export interface PlaylistItem {
   index: number
@@ -86,7 +86,7 @@ export class ApiError extends Error {
 }
 
 async function post<T>(path: string, body: unknown): Promise<T> {
-  const url = `${API_BASE}${path}`
+  const url = `${getApiBase()}${path}`
   let res: Response
   try {
     res = await fetch(url, {
@@ -109,7 +109,7 @@ async function post<T>(path: string, body: unknown): Promise<T> {
     const msg = detail ?? `HTTP ${res.status} chiamando ${url}`
     // Segnala l'errore al backend per il logging (modalità desktop)
     try {
-      await fetch(`${API_BASE}/api/frontend/error`, {
+      await fetch(`${getApiBase()}/api/frontend/error`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -157,15 +157,15 @@ export async function convertPlaylist(
 }
 
 export function jobEventsUrl(jobId: string): string {
-  return `${API_BASE}/api/jobs/${jobId}/events`
+  return `${getApiBase()}/api/jobs/${jobId}/events`
 }
 
 export function downloadUrl(jobId: string): string {
-  return `${API_BASE}/api/download/${jobId}`
+  return `${getApiBase()}/api/download/${jobId}`
 }
 
 export function playlistZipUrl(jobId: string): string {
-  return `${API_BASE}/api/playlist/${jobId}/zip`
+  return `${getApiBase()}/api/playlist/${jobId}/zip`
 }
 
 export async function retryFailedTracks(jobId: string): Promise<{ ok: boolean; retried: number }> {
@@ -173,5 +173,5 @@ export async function retryFailedTracks(jobId: string): Promise<{ ok: boolean; r
 }
 
 export function playlistTrackUrl(jobId: string, trackId: string): string {
-  return `${API_BASE}/api/playlist/${jobId}/track/${trackId}`
+  return `${getApiBase()}/api/playlist/${jobId}/track/${trackId}`
 }

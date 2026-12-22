@@ -20,6 +20,8 @@ import unicodedata
 # variants. Rules are deliberately narrow so they never damage the
 # meaningful part of the title.
 _PROMO_PATTERNS: list[re.Pattern[str]] = [
+    # Year-suffixed bracket tags must run before the generic ones ("[Official Video] 2022")
+    re.compile(r"\[[^\]]*(?:official|video|audio|lyrics|testo|4k|8k|hd|uhd|live|remaster|explicit|boosted)[^\]]*\]\s*\d{4}", re.IGNORECASE),
     re.compile(r"\(official (?:video|audio|lyrics|lyric|music video)\)", re.IGNORECASE),
     re.compile(r"\[official (?:video|audio|lyrics|lyric|music video)\]", re.IGNORECASE),
     re.compile(r"\(video ufficiale\)", re.IGNORECASE),
@@ -28,16 +30,20 @@ _PROMO_PATTERNS: list[re.Pattern[str]] = [
     re.compile(r"\[lyrics\]", re.IGNORECASE),
     re.compile(r"\(official\)", re.IGNORECASE),
     re.compile(r"\[official\]", re.IGNORECASE),
-    # Pipe-separated promotional trailers: "Artist - Song | Videoclip Oficial" -> "Artist - Song"
-    re.compile(r"\s*[|/]\s*(?:videoclip|video|music\s?video|clip)\s+(?:oficial|ufficiale|official|original)\b", re.IGNORECASE),
-    re.compile(r"\s*[|/]\s*(?:videoclip|video|music\s?video|clip)\s*$", re.IGNORECASE),
+    # "[video oficial]" / "(Video Oficial)" without a leading pipe/separator
+    re.compile(r"\[video\s*(?:oficial|ufficiale|official)\b[^\]]*\]", re.IGNORECASE),
+    re.compile(r"\(video\s*(?:oficial|ufficiale|official)\b[^)]*\)", re.IGNORECASE),
+    # Pipe-separated promotional trailers: "Artist - Song | Official Video" -> "Artist - Song"
+    re.compile(r"\s*[|/]\s*(?:videoclip|video|music\s?video|clip|audio|lyrics?)\s+(?:oficial|ufficiale|official|original|oficial)\b.*", re.IGNORECASE),
+    re.compile(r"\s*[|/]\s*(?:videoclip|video|music\s?video|clip|audio|lyrics?)\s*$", re.IGNORECASE),
     re.compile(r"\s*[|/]\s*(?:official|ufficiale|oficial|original)\s*$", re.IGNORECASE),
-    re.compile(r"\((?:video\s?clip|videoclip)\)", re.IGNORECASE),
-    re.compile(r"\[(?:video\s?clip|videoclip)\]", re.IGNORECASE),
-    re.compile(r"\((?:audio|versione\s+audio)\)", re.IGNORECASE),
-    re.compile(r"\[(?:audio|versione\s+audio)\]", re.IGNORECASE),
-    re.compile(r"\((?:testo|lyrics|parola|parole)\)", re.IGNORECASE),
-    re.compile(r"\[(?:testo|lyrics|parola|parole)\]", re.IGNORECASE),
+    # Targeted emoji removal (preserves diacritics like ă, ș, ț, à, è, é)
+    # \ufe0f = emoji variation selector, \u200d = zero-width joiner
+    re.compile(r"[\U0001F600-\U0001F64F\U0001F300-\U0001F5FF\U0001F680-\U0001F6FF\U00002702-\U000027B0\U0001F900-\U0001F9FF\U0001FA70-\U0001FAFF\U00002190-\U000021FF\U00002B00-\U00002BFF\U00002300-\U000023FF\U00002600-\U000026FF\U0000FE0F\U0000200D]", re.UNICODE),
+    re.compile(r"\((?:video\s?clip|videoclip|music\s?video|audio|versione\s+audio|testo|lyrics|parola|parole|4k|8k|hd|uhd|hdr|sdr|1080p|720p|60fps|fps|live|remix|remastered|explicit|bass\s?boosted)\)", re.IGNORECASE),
+    re.compile(r"\[(?:video\s?clip|videoclip|music\s?video|audio|versione\s+audio|testo|lyrics|parola|parole|4k|8k|hd|uhd|hdr|sdr|1080p|720p|60fps|fps|live|remix|remastered|explicit|bass\s?boosted)\]", re.IGNORECASE),
+    # Extra promotional suffixes often seen in Eastern Europe or with dates
+    re.compile(r"\s*[|/]\s*official video.*$", re.IGNORECASE),
     re.compile(r"\bvideo ufficiale\b", re.IGNORECASE),
     re.compile(r"\(music video\)", re.IGNORECASE),
     re.compile(r"\[music video\]", re.IGNORECASE),
@@ -81,6 +87,19 @@ def clean_title(title: str, *, enabled: bool = True) -> str:
         return t
     for pat in _PROMO_PATTERNS:
         t = pat.sub("", t)
+
+    # Normalize "Artist - Title" format and remove internal duplicates
+    if " - " in t:
+        parts = [p.strip() for p in t.split(" - ") if p.strip()]
+        if len(parts) >= 2:
+            artist, rest = parts[0], parts[1:]
+            song = " - ".join(rest)
+            # If title starts with artist again (Artist - Artist - Song), strip it
+            if song.lower().startswith(artist.lower()):
+                song = re.sub(rf"^{re.escape(artist)}[-–—:| ]*", "", song, flags=re.IGNORECASE).strip()
+            if song:
+                t = f"{artist} - {song}"
+
     # Collapse the whitespace left over after removing a marker, and trim
     # any dangling " - " separators at the start or end.
     t = re.sub(r"[ \t]+", " ", t).strip()

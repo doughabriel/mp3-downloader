@@ -8,17 +8,96 @@ interface Props {
   onAlternativeSelect?: (videoId: string) => void
   selectedVideoId?: string | null
   initialPreview?: Preview | null
+  cleanTitle?: boolean
 }
 
-export function Preview({ preview, analyzing, error, onAlternativeSelect, selectedVideoId, initialPreview }: Props) {
+// Frontend mirror of backend/app/clean.py (clean_title + sanitize_filename)
+// used only to preview the resulting .mp3 name; the backend remains the
+// source of truth. Keep patterns in the SAME ORDER as _PROMO_PATTERNS.
+export function predictFilename(title: string | null | undefined, clean: boolean): string {
+  let t = (title ?? '').trim()
+  if (!clean) {
+    return t ? `${t}.mp3` : ''
+  }  const patterns: RegExp[] = [
+    // Year-suffixed bracket tags first ("[Official Video] 2022")
+    /\[[^\]]*(?:official|video|audio|lyrics|testo|4k|8k|hd|uhd|live|remaster|explicit|boosted)[^\]]*\]\s*\d{4}/gi,
+    /\(official (?:video|audio|lyrics|lyric|music video)\)/gi,
+    /\[official (?:video|audio|lyrics|lyric|music video)\]/gi,
+    /\(video ufficiale\)/gi,
+    /\[audio ufficiale\]/gi,
+    /\(lyrics\)/gi,
+    /\[lyrics\]/gi,
+    /\(official\)/gi,
+    /\[official\]/gi,
+    // "[video oficial]" / "(Video Oficial)" without a leading pipe/separator
+    /\[video\s*(?:oficial|ufficiale|official)\b[^\]]*\]/gi,
+    /\(video\s*(?:oficial|ufficiale|official)\b[^)]*\)/gi,
+    // Pipe promotional trailers
+    /\s*[|/]\s*(?:videoclip|video|music\s?video|clip|audio|lyrics?)\s+(?:oficial|ufficiale|official|original)\b.*$/gi,
+    /\s*[|/]\s*(?:videoclip|video|music\s?video|clip|audio|lyrics?)\s*$/gi,
+    /\s*[|/]\s*(?:official|ufficiale|oficial|original)\s*$/gi,
+    // Targeted emoji removal (keeps ă, ș, ț, à, è, é ...); \uFE0F/\u200D are emoji modifiers
+    /[\u{1F600}-\u{1F64F}\u{1F300}-\u{1F5FF}\u{1F680}-\u{1F6FF}\u{2702}-\u{27B0}\u{1F900}-\u{1F9FF}\u{1FA70}-\u{1FAFF}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}\u{2300}-\u{23FF}\u{2600}-\u{26FF}\uFE0F\u200D]/gu,
+    /\((?:video\s?clip|videoclip|music\s?video|audio|versione\s+audio|testo|lyrics|parola|parole|4k|8k|hd|uhd|hdr|sdr|1080p|720p|60fps|fps|live|remix|remastered|explicit|bass\s?boosted)\)/gi,
+    /\[(?:video\s?clip|videoclip|music\s?video|audio|versione\s+audio|testo|lyrics|parola|parole|4k|8k|hd|uhd|hdr|sdr|1080p|720p|60fps|fps|live|remix|remastered|explicit|bass\s?boosted)\]/gi,
+    /\s*[|/]\s*official video.*$/gi,
+    /\bvideo ufficiale\b/gi,
+    /\(music video\)/gi,
+    /\[music video\]/gi,
+    /\(clip\)/gi,
+    /\[clip\]/gi,
+    /\((?:4k|8k|4k60|60fps|fps|hd|uhd|hdr|sdr|1080p|720p)\)/gi,
+    /\[(?:4k|8k|4k60|60fps|fps|hd|uhd|hdr|sdr|1080p|720p)\]/gi,
+    /\(live\)/gi,
+    /\[live\]/gi,
+    /\(remix\)/gi,
+    /\[remix\]/gi,
+    /\(remastered\)/gi,
+    /\[remastered\]/gi,
+    /\(explicit\)/gi,
+    /\[explicit\]/gi,
+  ]
+  for (const re of patterns) t = t.replace(re, ' ')
+  // Normalize "Artist - Title" duplicates
+  if (t.includes(' - ')) {
+    const parts = t.split(' - ').map((p) => p.trim()).filter(Boolean)
+    if (parts.length >= 2) {
+      const [artist, ...rest] = parts
+      let song = rest.join(' - ')
+      if (song.toLowerCase().startsWith(artist.toLowerCase())) {
+        song = song.slice(artist.length).replace(/^[-–—:| ]+/, '').trim()
+      }
+      if (song) t = `${artist} - ${song}`
+    }
+  }
+  t = t.replace(/[ \t]+/g, ' ').replace(/^[-–—:|]+\s*/, '').replace(/\s*[-–—:|]+$/, '').trim()
+  if (!t) t = title ?? ''
+  t = t.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/[ \t]+/g, ' ').replace(/[\s.]+$/, '')
+  if (!t) t = 'unknown'
+  if (t.length > 150) t = t.slice(0, 150).replace(/[ .]+$/, '')
+  return `${t}.mp3`
+}
+
+export function Preview({ preview, analyzing, error, onAlternativeSelect, selectedVideoId, initialPreview, cleanTitle = true }: Props) {
   const { t } = useI18n()
 
   const isSpotify = preview?.is_spotify
+  const main = initialPreview ?? preview
+  const alternatives = preview?.youtube_alternatives ?? []
 
-  // Determine if the "main" card (the big one) is currently selected
-  // For Spotify, we want to show the initial preview as the main card when no alternative is selected
-  const mainPreview = selectedVideoId ? preview : initialPreview ?? preview
-  const isMainActive = mainPreview?.video_id && selectedVideoId === mainPreview.video_id
+  // "Main match" is the recommended YouTube hit; alternatives override it.
+  const isMainActive = main?.video_id ? selectedVideoId === main.video_id || !selectedVideoId : false
+  const selectedAlt = isMainActive ? null : preview?.youtube_alternatives?.find((alt) => alt.video_id === selectedVideoId)
+
+  const activeTitle = selectedAlt
+    ? selectedAlt.title
+    : main?.title
+  const activeChannel = selectedAlt?.channel ?? main?.channel
+  const activeDuration = selectedAlt?.duration_seconds ?? main?.duration_seconds
+
+  const restoreMain = () => {
+    if (main?.video_id) onAlternativeSelect?.(main.video_id)
+  }
 
   return (
     <section className="rounded-xl border border-slate-700 bg-slate-800/60 p-4">
@@ -27,7 +106,7 @@ export function Preview({ preview, analyzing, error, onAlternativeSelect, select
       {analyzing && (
         <div className="flex items-center gap-2 text-sm text-slate-400">
           <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-600 border-t-blue-500" />
-          {t('converting')}
+          {t('analyzing')}
         </div>
       )}
 
@@ -36,104 +115,148 @@ export function Preview({ preview, analyzing, error, onAlternativeSelect, select
       )}
 
       {!analyzing && !error && preview && (
-        <div
-          className={`flex items-start gap-4 rounded-lg p-2 transition ${
-            isSpotify && isMainActive ? 'ring-2 ring-blue-500 bg-blue-900/10' : ''
-          } ${isSpotify && mainPreview?.video_id ? 'cursor-pointer hover:bg-slate-700/30' : ''}`}
-          onClick={() => isSpotify && mainPreview?.video_id && onAlternativeSelect?.(mainPreview.video_id)}
-        >
-          {mainPreview?.thumbnail_url && (
-            <img
-              src={mainPreview.thumbnail_url}
-              alt={mainPreview.title ?? 'video'}
-              className="h-24 w-40 flex-shrink-0 rounded-lg object-cover"
-            />
-          )}
-          <div className="min-w-0 flex-1">
-            <div className="flex items-start justify-between gap-2">
-              <p className="truncate text-base font-medium">{mainPreview?.title ?? '—'}</p>
-              {isSpotify && isMainActive && (
-                 <span className="flex-shrink-0 rounded-full bg-blue-500 px-2 py-0.5 text-[10px] font-bold text-white uppercase tracking-wider">
-                   {t('spotify_selected')}
-                 </span>
+        <>
+          {/* Fixed Match #1 card: always visible, radio-style active state */}
+          {main && (
+            <div
+              role={isSpotify ? 'button' : undefined}
+              tabIndex={isSpotify ? 0 : undefined}
+              aria-pressed={isSpotify ? isMainActive : undefined}
+              className={`mb-3 flex items-start gap-4 rounded-lg border p-3 transition ${
+                isSpotify && isMainActive
+                  ? 'border-blue-500 bg-blue-900/20 ring-1 ring-blue-500/30'
+                  : 'border-slate-700 bg-slate-800/40'
+              } ${isSpotify ? 'cursor-pointer hover:border-slate-600' : ''}`}
+              onClick={() => {
+                if (isSpotify) restoreMain()
+              }}
+              onKeyDown={(e) => {
+                if (!isSpotify) return
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  restoreMain()
+                }
+              }}
+            >
+              {main.thumbnail_url && (
+                <img
+                  src={main.thumbnail_url}
+                  alt={main.title ?? 'video'}
+                  className="h-24 w-40 flex-shrink-0 rounded-lg object-cover"
+                />
               )}
-            </div>
-            {mainPreview?.channel && (
-              <p className="mt-1 text-sm text-slate-400">
-                <span className="text-slate-500">{t('channel')}:</span>{' '}
-                {mainPreview.channel}
-              </p>
-            )}
-            {isSpotify && mainPreview?.source_url && (
-              <p className="mt-1 text-xs text-slate-400">
-                <span className="text-slate-500">{t('source')}:</span>{' '}
-                {t('spotify_source')}
-              </p>
-            )}
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <span className="rounded-full bg-slate-700 px-2 py-0.5 text-xs text-slate-300">
-                {t(mainPreview?.kind === 'playlist' ? 'type_playlist' : 'type_video')}
-              </span>
-              {mainPreview?.duration_seconds != null && (
-                <span className="text-xs text-slate-400">
-                  {t('duration')}: {formatDuration(mainPreview.duration_seconds)}
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Alternative selections for Spotify — more compact list */}
-      {isSpotify && preview.youtube_alternatives && preview.youtube_alternatives.length > 0 && (
-        <div className="mt-4 border-t border-slate-700/50 pt-4">
-          <h3 className="mb-2 text-xs font-medium text-slate-400">{t('spotify_select_alternative')}</h3>
-          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-            {preview.youtube_alternatives.map((alt) => {
-              const isActive = selectedVideoId === alt.video_id
-              return (
-                <div
-                  key={alt.video_id}
-                  role="button"
-                  tabIndex={0}
-                  className={`flex cursor-pointer items-center gap-2.5 rounded-lg border p-1.5 transition ${
-                    isActive
-                      ? 'border-blue-500 bg-blue-900/20 ring-1 ring-blue-500/30'
-                      : 'border-slate-700 bg-slate-800/40 hover:border-slate-600 hover:bg-slate-700/20'
-                  }`}
-                  onClick={() => alt.video_id && onAlternativeSelect?.(alt.video_id)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault()
-                      alt.video_id && onAlternativeSelect?.(alt.video_id)
-                    }
-                  }}
-                >
-                  {alt.thumbnail_url && (
-                    <img
-                      src={alt.thumbnail_url}
-                      alt={alt.title ?? 'alt'}
-                      className="h-9 w-16 flex-shrink-0 rounded object-cover"
-                    />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="truncate text-base font-medium">{main.title ?? '—'}</p>
+                  {isSpotify && (
+                    <span className={`flex-shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                      isMainActive ? 'bg-blue-500 text-white' : 'bg-slate-700 text-slate-300'
+                    }`}>
+                      {t('spotify_main_recommended')}
+                    </span>
                   )}
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[11px] font-medium text-slate-200">
-                      {alt.title ?? '—'}
-                    </p>
-                    <div className="mt-0.5 flex items-center justify-between gap-2">
-                      <span className="truncate text-[10px] text-slate-500">{alt.channel || '—'}</span>
-                      {isActive && (
-                        <span className="text-[10px] font-bold text-blue-400 uppercase tracking-tighter">
-                          {t('spotify_selected')}
-                        </span>
-                      )}
-                    </div>
-                  </div>
                 </div>
-              )
-            })}
-          </div>
-        </div>
+                {main.channel && (
+                  <p className="mt-1 text-sm text-slate-400">
+                    <span className="text-slate-500">{t('channel')}:</span> {main.channel}
+                  </p>
+                )}
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <span className="rounded-full bg-slate-700 px-2 py-0.5 text-xs text-slate-300">{t('type_video')}</span>
+                  {main.duration_seconds != null && (
+                    <span className="text-xs text-slate-400">
+                      {t('duration')}: {formatDuration(main.duration_seconds)}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Explicit restore chip when an alternative is active */}
+          {isSpotify && selectedAlt && main?.video_id && (
+            <button
+              type="button"
+              onClick={restoreMain}
+              className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-blue-500/50 bg-blue-600/20 px-3 py-1 text-xs font-medium text-blue-300 transition hover:bg-blue-600/30"
+            >
+              ↩ {t('spotify_restore_main')}
+            </button>
+          )}
+
+          {/* Alternative selections for Spotify */}
+          {isSpotify && alternatives.length > 0 && (
+            <div className="border-t border-slate-700/50 pt-3">
+              <h3 className="mb-2 text-xs font-medium text-slate-400">{t('spotify_select_alternative')}</h3>
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                {alternatives.map((alt) => {
+                  const isActive = !isMainActive && selectedVideoId === alt.video_id
+                  return (
+                    <div
+                      key={alt.video_id}
+                      role="button"
+                      tabIndex={0}
+                      aria-pressed={isActive}
+                      className={`flex cursor-pointer items-center gap-2.5 rounded-lg border p-1.5 transition ${
+                        isActive
+                          ? 'border-blue-500 bg-blue-900/20 ring-1 ring-blue-500/30'
+                          : 'border-slate-700 bg-slate-800/40 hover:border-slate-600 hover:bg-slate-700/20'
+                      }`}
+                      onClick={() => alt.video_id && onAlternativeSelect?.(alt.video_id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          alt.video_id && onAlternativeSelect?.(alt.video_id)
+                        }
+                      }}
+                    >
+                      {alt.thumbnail_url && (
+                        <img
+                          src={alt.thumbnail_url}
+                          alt={alt.title ?? 'alt'}
+                          className="h-9 w-16 flex-shrink-0 rounded object-cover"
+                        />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[11px] font-medium text-slate-200">
+                          {alt.title ?? '—'}
+                        </p>
+                        <div className="mt-0.5 flex items-center justify-between gap-2">
+                          <span className="truncate text-[10px] text-slate-500">{alt.channel || '—'}</span>
+                          {isActive && (
+                            <span className="text-[10px] font-bold text-blue-400 uppercase tracking-tighter">
+                              {t('spotify_selected')}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Compact row (Spotify only): which video will be used + predicted output name */}
+          {isSpotify && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-900/50 px-3 py-2 text-xs">
+              <div className="min-w-0">
+                <span className="text-slate-500">{selectedAlt ? t('spotify_use_this') : t('spotify_using_main')}:</span>{' '}
+                <span className="font-medium text-slate-200">{activeTitle ?? '—'}</span>
+                {activeChannel && <span className="text-slate-400"> · {activeChannel}</span>}
+              </div>
+              {activeDuration != null && (
+                <span className="text-slate-400">{t('duration')}: {formatDuration(activeDuration)}</span>
+              )}
+            </div>
+          )}
+          {cleanTitle && activeTitle && (
+            <p className="mt-1.5 truncate px-1 text-[11px] text-slate-500">
+              {t('predicted_filename')}{' '}
+              <span className="font-mono text-slate-400">{predictFilename(activeTitle, true)}</span>
+            </p>
+          )}
+        </>
       )}
 
       {!analyzing && !error && !preview && (

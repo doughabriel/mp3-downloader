@@ -117,6 +117,8 @@ fn start_backend(root: &Path, port: u16, data_dir: &Path, log_dir: &Path) {
     cmd.creation_flags(CREATE_NO_WINDOW);
     cmd.current_dir(&backend_dir);
     cmd.env("APP_MODE", "desktop");
+    // Set PYTHONHOME to the portable Python directory so it can find its own DLLs and stdlib
+    cmd.env("PYTHONHOME", root.join("python"));
     // Runtime data in the writable data dir, never in the install dir.
     cmd.env("TEMP_DIR", data_dir.join("temp"));
     cmd.env("LOG_DIR", data_dir.join("logs"));

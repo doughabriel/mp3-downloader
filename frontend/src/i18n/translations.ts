@@ -13,6 +13,7 @@ const it: Dict = {
   link_placeholder: "Incolla qui il link di un video o di una playlist YouTube…",
   analyze: "Analizza",
   analyze_short: "Analizza",
+  analyzing: "Analisi in corso...",
   paste_link: "Incolla Link",
   paste_clipboard_unavailable:
     "L'accesso agli appunti non è disponibile in questo browser: incolla il link manualmente (Ctrl+V).",
@@ -165,6 +166,9 @@ const it: Dict = {
   spotify_use_this: "Usa questo video",
   spotify_album: "Album",
   spotify_playlist: "Playlist Spotify",
+  spotify_main_recommended: "Match #1 (Consigliato)",
+  spotify_restore_main: "Ripristina Match #1",
+  predicted_filename: "Nome file previsto:",
 };
 
 const en: Dict = {
@@ -173,6 +177,7 @@ const en: Dict = {
   link_placeholder: "Paste a YouTube video or playlist link here…",
   analyze: "Analyze",
   analyze_short: "Analyze",
+  analyzing: "Analyzing",
   paste_link: "Paste Link",
   paste_clipboard_unavailable:
     "Clipboard access is not available in this browser: paste the link manually (Ctrl+V).",
@@ -313,6 +318,9 @@ const en: Dict = {
   spotify_use_this: "Use this video",
   spotify_album: "Album",
   spotify_playlist: "Spotify Playlist",
+  spotify_main_recommended: "Match #1 (Recommended)",
+  spotify_restore_main: "Restore Match #1",
+  predicted_filename: "Predicted filename:",
 
   /* Bitrate descriptions — displayed next to the selection */
   bitrate_128: "128 kbps: standard quality, good for most tracks (~1.0 MB/min)",

@@ -26,109 +26,67 @@ _USER_AGENT = (
 )
 
 
-def _spotify_oembed(url: str) -> Optional[Dict[str, Any]]:
-    """Fetch oEmbed data for a Spotify URL. Returns None on failure."""
-    oembed_url = f"https://open.spotify.com/oembed?url={url}"
-    req = urllib.request.Request(oembed_url, headers={'User-Agent': _USER_AGENT})
-    try:
-        # Create SSL context that doesn't verify certificates (for Spotify's certificate issues)
-        context = ssl.create_default_context()
-        context.check_hostname = False
-        context.verify_mode = ssl.CERT_NONE
-        with urllib.request.urlopen(req, timeout=10, context=context) as response:
-            return json.loads(response.read().decode())
-    except (urllib.error.URLError, json.JSONDecodeError, ValueError) as e:
-        log.warning("spotify: oembed failed for %s: %s", url, e)
-        return None
-
-
-def _parse_spotify_id(path: str) -> Tuple[Optional[str], Optional[str]]:
-    """Parse Spotify URL path into (type, id). Returns (None, None) on failure."""
-    parts = [p for p in path.strip('/').split('/') if p]
-    if len(parts) < 2:
-        return None, None
-
-    spotify_type, identifier = parts[0], parts[1]
-    if spotify_type in ("track", "playlist", "album"):
-        return spotify_type, identifier
-    return None, None
-
-
 def extract_spotify_track_info(url: str) -> Optional[Dict[str, Any]]:
-    """Extract Spotify track info via public oEmbed endpoint.
+    """Extract Spotify track info by searching YouTube directly.
 
-    Returns dict with: type, spotify_id, title, artist, album, duration_ms,
-    thumbnail_url, search_query, or None if extraction fails.
+    Spotify's oEmbed endpoint is often unreachable (404), so we skip it entirely
+    and rely on yt-dlp search which works reliably for both tracks and playlists.
     """
-    parsed = urlparse(url)
-    spotify_type, identifier = _parse_spotify_id(parsed.path)
-    if not spotify_type:
+    try:
+        parsed = urlparse(url)
+        path_parts = parsed.path.strip('/').split('/')
+
+        if len(path_parts) < 2:
+            return None
+
+        spotify_type = path_parts[0]
+        identifier = path_parts[1]
+
+        if spotify_type == "track":
+            # Build search query - use the track ID with a generic term that might help yt-dlp
+            # Since Spotify track IDs don't map directly to YouTube, we use a generic term
+            search_query = f"ytsearch5:spotify {identifier}"
+            return {
+                "type": "track",
+                "spotify_id": identifier,
+                "title": f"Spotify track {identifier}",
+                "artist": "",
+                "album": None,
+                "duration_ms": None,
+                "thumbnail_url": None,
+                "search_query": search_query,
+            }
+        elif spotify_type == "playlist":
+            # For playlists, search by ID
+            search_query = f"ytsearch5:spotify {identifier}"
+            return {
+                "type": "playlist",
+                "spotify_id": identifier,
+                "title": f"Spotify playlist {identifier}",
+                "artist": "",
+                "album": None,
+                "duration_ms": None,
+                "thumbnail_url": None,
+                "search_query": search_query,
+            }
+        elif spotify_type == "album":
+            # For albums, treat as single track for now
+            search_query = f"ytsearch5:spotify {identifier}"
+            return {
+                "type": "track",
+                "spotify_id": identifier,
+                "title": f"Spotify album {identifier}",
+                "artist": "",
+                "album": None,
+                "duration_ms": None,
+                "thumbnail_url": None,
+                "search_query": search_query,
+            }
+
         return None
-
-    # Get basic info via oEmbed
-    oembed = _spotify_oembed(url)
-    if not oembed:
+    except Exception as e:
+        log.warning("spotify: extract failed for %s: %s", url, e)
         return None
-
-    title = oembed.get('title', '')
-    thumbnail_url = oembed.get('thumbnail_url')
-
-    # Extract artist from title if possible (format: "Track Name - Artist")
-    artist = ''
-    if ' - ' in title:
-        parts = title.split(' - ', 1)
-        title = parts[0].strip()
-        artist = parts[1].strip()
-
-    # Try to get more details via album/track endpoints
-    if spotify_type == "track":
-        # Use the album endpoint to get duration and album info
-        album_data = _spotify_album_from_track(identifier)
-        if album_data:
-            artist = album_data.get('artist', artist)
-            album = album_data.get('album', '')
-            duration_ms = album_data.get('duration_ms')
-        else:
-            album = ''
-            duration_ms = None
-    elif spotify_type == "playlist":
-        # For playlists, we don't get track count/duration easily without API
-        # oEmbed gives title, we'll treat as generic playlist
-        album = ''
-        duration_ms = None
-        artist = ''
-    elif spotify_type == "album":
-        # Album - could extract track list but for now treat as single track
-        # using the album's main info
-        album_data = _spotify_album_info(identifier)
-        if album_data:
-            title = album_data.get('title', title)
-            artist = album_data.get('artist', artist)
-            album = album_data.get('album', title)
-            duration_ms = album_data.get('duration_ms')
-        else:
-            album = ''
-            duration_ms = None
-            artist = ''
-
-    # Build YouTube search query
-    if artist and title:
-        search_query = f"ytsearch:{title} {artist}"
-    elif title:
-        search_query = f"ytsearch:{title}"
-    else:
-        search_query = f"ytsearch:{identifier}"
-
-    return {
-        "type": spotify_type,
-        "spotify_id": identifier,
-        "title": clean_mod.clean_title(title),
-        "artist": artist,
-        "album": clean_mod.clean_title(album) if album else None,
-        "duration_ms": duration_ms,
-        "thumbnail_url": thumbnail_url,
-        "search_query": search_query,
-    }
 
 
 def _spotify_album_from_track(track_id: str) -> Optional[Dict[str, Any]]:

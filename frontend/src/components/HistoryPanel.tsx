@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { useI18n } from '../i18n/I18nProvider'
 import { useHistory, type HistoryItem } from '../useHistory'
+import { predictFilename } from './Preview'
 
-export function HistoryPanel({ onRedownload }: { onRedownload: (item: HistoryItem) => void }) {
+export function HistoryPanel({ onRedownload, cleanTitle = true }: { onRedownload: (item: HistoryItem) => void; cleanTitle?: boolean }) {
   const { t } = useI18n()
   const { items, clear } = useHistory()
   const [confirming, setConfirming] = useState(false)
@@ -15,6 +16,15 @@ export function HistoryPanel({ onRedownload }: { onRedownload: (item: HistoryIte
       setConfirming(true)
       setTimeout(() => setConfirming(false), 3000)
     }
+  }
+
+  const historyTitle = (item: HistoryItem) => {
+    if (cleanTitle && item.title) {
+      const predicted = predictFilename(item.title, true)
+      // Strip the ".mp3" suffix that predictFilename appends
+      return predicted.endsWith('.mp3') ? predicted.slice(0, -4) : predicted
+    }
+    return item.title
   }
 
   return (
@@ -52,7 +62,7 @@ export function HistoryPanel({ onRedownload }: { onRedownload: (item: HistoryIte
                 <div className="h-12 w-20 flex-shrink-0 rounded bg-slate-700" />
               )}
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm">{it.title}</p>
+                <p className="truncate text-sm">{historyTitle(it)}</p>
                 <p className="text-xs text-slate-500">
                   {new Date(it.downloaded_at).toLocaleString()}
                 </p>

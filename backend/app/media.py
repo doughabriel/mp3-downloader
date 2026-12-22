@@ -55,8 +55,8 @@ _USER_AGENT = (
 def _extract_spotify_track_info(url: str) -> dict | None:
     """Extract Spotify track info via lightweight scraping using the oEmbed endpoint.
 
-    Returns a dict with: type, title, artist, search_query, or None if extraction fails.
-    This uses Spotify's public oEmbed endpoint to get basic track info without DRM.
+    If oEmbed fails (404), try to scrape the public Spotify page for better metadata
+    before falling back to generic YouTube search.
     """
     try:
         parsed = urllib.request.urlparse(url)
@@ -69,55 +69,166 @@ def _extract_spotify_track_info(url: str) -> dict | None:
         identifier = path_parts[1]
 
         if spotify_type == "track":
-            # Use Spotify's public oEmbed endpoint to get track info
+            # Try Spotify's public oEmbed endpoint to get track info
             oembed_url = f"https://open.spotify.com/oembed?url=https://open.spotify.com/track/{identifier}"
             req = urllib.request.Request(oembed_url, headers={'User-Agent': _USER_AGENT})
-            with urllib.request.urlopen(req, timeout=10) as response:
-                data = json.loads(response.read().decode())
+            try:
+                with urllib.request.urlopen(req, timeout=10) as response:
+                    data = json.loads(response.read().decode())
 
-            title = data.get('title', '')
-            # Extract artist from title if possible (format: "Track Name - Artist")
-            artist = ''
-            if ' - ' in title:
-                parts = title.split(' - ', 1)
-                title = parts[0].strip()
-                artist = parts[1].strip()
+                title = data.get('title', '')
+                # Extract artist from title if possible (format: "Track Name - Artist")
+                artist = ''
+                if ' - ' in title:
+                    parts = title.split(' - ', 1)
+                    title = parts[0].strip()
+                    artist = parts[1].strip()
 
-            # Build a YouTube search query
-            search_query = f"ytsearch:{title} {artist}".strip()
+                # Build a YouTube search query
+                search_query = f"ytsearch5:{title} {artist}".strip()
 
-            return {
-                "type": "track",
-                "spotify_id": identifier,
-                "title": title,
-                "artist": artist,
-                "search_query": search_query,
-            }
+                return {
+                    "type": "track",
+                    "spotify_id": identifier,
+                    "title": title,
+                    "artist": artist,
+                    "search_query": search_query,
+                }
+            except urllib.error.HTTPError as e:
+                if e.code == 404:
+                    # oEmbed failed - try to scrape the Spotify track page for better metadata
+                    log.warning("Spotify oEmbed 404 for track %s, scraping public page", identifier)
+                    scraped = _scrape_spotify_track_page(url)
+                    if scraped:
+                        title, artist = scraped
+                        search_query = f"ytsearch5:{title} {artist}".strip()
+                        return {
+                            "type": "track",
+                            "spotify_id": identifier,
+                            "title": title,
+                            "artist": artist,
+                            "search_query": search_query,
+                        }
+                    # Fall back to generic search using track ID
+                    log.warning("Spotify page scrape failed for track %s, falling back to generic search", identifier)
+                    search_query = f"ytsearch5:spotify {identifier}"
+                    return {
+                        "type": "track",
+                        "spotify_id": identifier,
+                        "title": f"Spotify track {identifier}",
+                        "artist": "",
+                        "search_query": search_query,
+                    }
+                # Other HTTP errors - fall back to generic search
+                log.warning("Spotify oEmbed HTTP %s for track %s, falling back to generic search", e.code, identifier)
+                search_query = f"ytsearch5:spotify {identifier}"
+                return {
+                    "type": "track",
+                    "spotify_id": identifier,
+                    "title": f"Spotify track {identifier}",
+                    "artist": "",
+                    "search_query": search_query,
+                }
         elif spotify_type == "playlist":
             # For playlists, we'll use the identifier as part of the search
             # Spotify oEmbed for playlists: https://open.spotify.com/oembed?url=...
             oembed_url = f"https://open.spotify.com/oembed?url=https://open.spotify.com/playlist/{identifier}"
             req = urllib.request.Request(oembed_url, headers={'User-Agent': _USER_AGENT})
-            with urllib.request.urlopen(req, timeout=10) as response:
-                data = json.loads(response.read().decode())
+            try:
+                with urllib.request.urlopen(req, timeout=10) as response:
+                    data = json.loads(response.read().decode())
 
-            title = data.get('title', f'Playlist {identifier}')
-            # A Spotify playlist/album ID is opaque and can never match a YouTube
-            # search, and the old "ytsearch playlist:{id}" form is an invalid URL
-            # for yt-dlp (it needs "ytsearch5:"). Search by the title instead.
-            search_term = re.sub(r"[\U00010000-\U0010ffff﻿]", "", title or "").strip() or identifier
-            search_query = f"ytsearch5:{search_term}"
+                title = data.get('title', f'Playlist {identifier}')
+                # A Spotify playlist/album ID is opaque and can never match a YouTube
+                # search, and the old "ytsearch playlist:{id}" form is an invalid URL
+                # for yt-dlp (it needs "ytsearch5:"). Search by the title instead.
+                search_term = re.sub(r"[\U00010000-\U0010ffff﻿]", "", title or "").strip() or identifier
+                search_query = f"ytsearch5:{search_term}"
 
-            return {
-                "type": "playlist",
-                "spotify_id": identifier,
-                "title": title,
-                "search_query": search_query,
-            }
+                return {
+                    "type": "playlist",
+                    "spotify_id": identifier,
+                    "title": title,
+                    "search_query": search_query,
+                }
+            except urllib.error.HTTPError as e:
+                if e.code == 404:
+                    # oEmbed failed - fall back to generic search using playlist ID
+                    log.warning("Spotify oEmbed 404 for playlist %s, falling back to generic search", identifier)
+                    search_query = f"ytsearch5:spotify {identifier}"
+                    return {
+                        "type": "playlist",
+                        "spotify_id": identifier,
+                        "title": f"Spotify playlist {identifier}",
+                        "search_query": search_query,
+                    }
+                # Other HTTP errors - fall back to generic search
+                log.warning("Spotify oEmbed HTTP %s for playlist %s, falling back to generic search", e.code, identifier)
+                search_query = f"ytsearch5:spotify {identifier}"
+                return {
+                    "type": "playlist",
+                    "spotify_id": identifier,
+                    "title": f"Spotify playlist {identifier}",
+                    "search_query": search_query,
+                }
 
         return None
     except Exception as e:
         log.warning("Failed to extract Spotify info: %s", e)
+        return None
+
+
+def _scrape_spotify_track_page(url: str) -> tuple[str, str] | None:
+    """Scrape the public Spotify track page for og:title and og:description (or <title>).
+    Returns (title, artist) or None on failure.
+    """
+    try:
+        req = urllib.request.Request(url, headers={'User-Agent': _USER_AGENT})
+        with urllib.request.urlopen(req, timeout=8) as response:
+            html = response.read().decode('utf-8', errors='ignore')
+
+        # Try to extract og:title and og:description (most reliable)
+        title = None
+        artist = None
+
+        # Look for og:title
+        m = re.search(r'<meta property="og:title" content="([^"]+)"', html, re.IGNORECASE)
+        if m:
+            title = m.group(1).strip()
+
+        # Look for og:description (often "Track - Artist - Album · Spotify")
+        m = re.search(r'<meta property="og:description" content="([^"]+)"', html, re.IGNORECASE)
+        if m:
+            desc = m.group(1).strip()
+            # Format is usually "Track Name - Artist Name - Album Name · Spotify"
+            if ' - ' in desc:
+                parts = desc.split(' - ', 1)
+                if not title:
+                    title = parts[0].strip()
+                if len(parts) > 1:
+                    artist = parts[1].split(' - ', 1)[0].strip()  # Take artist part before album
+
+        # Fallback: look for <title> tag (format: "Track Name / Artist Name / Album · Spotify")
+        if not title:
+            m = re.search(r'<title>([^<]+)</title>', html, re.IGNORECASE)
+            if m:
+                title = m.group(1).strip()
+
+        if not title:
+            return None
+
+        # If we didn't find artist in og:description, try to parse from title
+        if not artist:
+            # Title format: "Track Name / Artist Name / Album · Spotify"
+            parts = [p.strip() for p in title.split(' / ')]
+            if len(parts) >= 2:
+                title = parts[0]
+                artist = parts[1]
+
+        return (title, artist)
+
+    except Exception as e:
+        log.warning("Spotify page scrape failed for %s: %s", url, e)
         return None
 
 
@@ -165,8 +276,8 @@ def _search_youtube_alternatives(search_query: str, limit: int = 5) -> list[dict
             "extract_flat": True,
         }
         # Request up to 5 search results explicitly so alternatives are produced.
-        raw_query = search_query.removeprefix("ytsearch:")
-        search_url = f"ytsearch{min(limit, 10)}:{raw_query}"
+        # Use the provided search_query directly (e.g., "ytsearch5:term")
+        search_url = search_query
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(search_url, download=False) or {}
 
@@ -735,160 +846,176 @@ class MediaEngine:
 
         log.info("analyze: url=%s", url)
 
-        # Check if this is a Spotify URL
-        if validate_and_parse(url) and validate_and_parse(url).is_spotify:
-            spotify_info = _extract_spotify_track_info(url) or _extract_spotify_playlist_info(url)
-            if spotify_info:
-                # Search YouTube for the Spotify content
-                yt_search_query = spotify_info.get("search_query", "")
-                log.info("analyze: Spotify URL detected, searching YouTube with: %s", yt_search_query)
-                # Use yt-dlp to search YouTube
-                opts = self._ydl_opts(Path("."))
-                opts["extract_flat"] = True
-                opts["noplaylist"] = True
-                try:
-                    info = self._run_extract(opts, yt_search_query) or {}
-                except yt_dlp.utils.DownloadError as exc:
-                    detail = self._extract_yt_detail(str(exc))
-                    log.error("YouTube search failed for Spotify URL: %s", detail)
-                    raise MediaError(ErrorCode.NETWORK, raw=detail) from exc
-
-                if info.get("_type") == "playlist":
-                    entries = info.get("entries") or []
-
-                    # For a single Spotify track, even if ytsearch returns it as a playlist,
-                    # we treat it as a single video (just show the first result)
-                    is_spotify_track = spotify_info.get("type") == "track"
-
-                    if is_spotify_track and len(entries) > 0:
-                        # Take the first entry as the main video for a track
-                        e = entries[0]
-                        if e:
+        # Timeout wrapper: 60s total for Spotify YouTube search; raises TimeoutError => MEDIA_API_TIMEOUT
+        async def _analyze_with_timeout() -> dict[str, Any]:
+            # For Spotify searches, increase socket_timeout to 60s to avoid hanging on slow network
+            if validate_and_parse(url) and validate_and_parse(url).is_spotify:
+                spotify_info = _extract_spotify_track_info(url) or _extract_spotify_playlist_info(url)
+                if spotify_info:
+                    yt_search_query = spotify_info.get("search_query", "")
+                    opts = self._ydl_opts(Path("."))
+                    opts["extract_flat"] = True
+                    opts.pop("noplaylist", None)
+                    opts["socket_timeout"] = 60  # Extended timeout for Spotify searches
+                    try:
+                        info = self._run_extract(opts, yt_search_query) or {}
+                    except yt_dlp.utils.DownloadError as exc:
+                        detail = self._extract_yt_detail(str(exc))
+                        log.error("YouTube search failed for Spotify URL: %s", detail)
+                        raise MediaError(ErrorCode.NETWORK, raw=detail) from exc
+                    # Process as before...
+                    if info.get("_type") == "playlist":
+                        entries = info.get("entries") or []
+                        is_spotify_track = spotify_info.get("type") == "track"
+                        if is_spotify_track and len(entries) > 0:
+                            e = entries[0]
+                            if e:
+                                vid = e.get("id")
+                                duration = e.get("duration")
+                                alternatives = _search_youtube_alternatives(yt_search_query, limit=5)
+                                if vid:
+                                    alternatives = [a for a in alternatives if a.get("video_id") != vid]
+                                alternatives = alternatives[:4]
+                                thumbnails = e.get("thumbnails") or []
+                                best_thumb = thumbnails[0].get("url") if thumbnails else None
+                                return {
+                                    "kind": "video",
+                                    "video_id": vid,
+                                    "title": e.get("title"),
+                                    "channel": e.get("uploader") or e.get("channel"),
+                                    "duration_seconds": duration,
+                                    "thumbnail_url": best_thumb,
+                                    "url": f"https://www.youtube.com/watch?v={vid}" if vid else None,
+                                    "source_url": url,
+                                    "is_spotify": True,
+                                    "spotify_type": "track",
+                                    "youtube_alternatives": alternatives if alternatives else None,
+                                }
+                        sp_name = (spotify_info.get("title") or "").strip()
+                        sp_id = spotify_info.get("spotify_id") or ""
+                        playlist_name = sp_name or (f"Spotify playlist {sp_id}" if sp_id else "Spotify playlist")
+                        items = []
+                        if not entries and self.cookies.enabled and sp_id:
+                            try:
+                                direct_opts = self._ydl_opts(Path("."), playlist=True)
+                                direct_opts["extract_flat"] = "in_playlist"
+                                with yt_dlp.YoutubeDL(direct_opts) as ydl:
+                                    direct_info = ydl.extract_info(url, download=False) or {}
+                                entries = (direct_info.get("entries") or [])[:500]
+                            except Exception as exc:
+                                log.warning("direct Spotify listing failed, keeping search results: %s", exc)
+                        for i, e in enumerate(entries[:50]):
+                            if not e:
+                                continue
                             vid = e.get("id")
-                            duration = e.get("duration")
-
-                            # Get YouTube alternatives (first 5 results total, including main)
-                            alternatives = _search_youtube_alternatives(yt_search_query, limit=5)
-
-                            # Remove the main video from alternatives if it appears there
-                            if vid:
-                                alternatives = [a for a in alternatives if a.get("video_id") != vid]
-
-                            # Limit to 4 additional alternatives
-                            alternatives = alternatives[:4]
-
-                            thumbnails = e.get("thumbnails") or []
-                            best_thumb = thumbnails[0].get("url") if thumbnails else None
-
-                            return {
-                                "kind": "video",
+                            items.append({
+                                "index": i + 1,
                                 "video_id": vid,
                                 "title": e.get("title"),
                                 "channel": e.get("uploader") or e.get("channel"),
-                                "duration_seconds": duration,
-                                "thumbnail_url": best_thumb,
+                                "duration_seconds": e.get("duration"),
+                                "thumbnail_url": f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg" if vid else None,
                                 "url": f"https://www.youtube.com/watch?v={vid}" if vid else None,
-                                "source_url": url,  # Original Spotify URL
-                                "is_spotify": True,
-                                "spotify_type": "track",
-                                "youtube_alternatives": alternatives if alternatives else None,
-                            }
-
-                    # For albums/playlists, treat as playlist.
-                    # The playlist NAME comes from the Spotify oEmbed data
-                    # (``spotify_info["title"]``) — keep it verbatim (it may be
-                    # an emoji or other unusual text). Never show the raw ID.
-                    sp_name = (spotify_info.get("title") or "").strip()
-                    sp_id = spotify_info.get("spotify_id") or ""
-                    playlist_name = sp_name or (f"Spotify playlist {sp_id}" if sp_id else "Spotify playlist")
-
-                    # If cookies are configured (local/desktop mode) yt-dlp can
-                    # list a real Spotify playlist/album directly; otherwise the
-                    # search above is the only source (and may be empty).
-                    items = []
-                    if not entries and self.cookies.enabled and sp_id:
-                        try:
-                            direct_opts = self._ydl_opts(Path("."), playlist=True)
-                            direct_opts["extract_flat"] = "in_playlist"
-                            with yt_dlp.YoutubeDL(direct_opts) as ydl:
-                                direct_info = ydl.extract_info(url, download=False) or {}
-                            entries = (direct_info.get("entries") or [])[:500]
-                        except Exception as exc:  # noqa: BLE001
-                            log.warning("direct Spotify listing failed, keeping search results: %s", exc)
-
-                    for i, e in enumerate(entries[:50]):
-                        if not e:
-                            continue
-                        vid = e.get("id")
-                        items.append({
-                            "index": i + 1,
+                            })
+                        # If we have a Spotify track but no results, treat as unavailable instead of empty playlist
+                        if is_spotify_track and len(items) == 0:
+                            # Try improved search with scraped metadata
+                            scraped = _scrape_spotify_track_page(url)
+                            if scraped:
+                                title, artist = scraped
+                                better_query = f"ytsearch5:{title} {artist}".strip()
+                                try:
+                                    opts = self._ydl_opts(Path("."))
+                                    opts["extract_flat"] = True
+                                    opts.pop("noplaylist", None)
+                                    opts["socket_timeout"] = 30
+                                    info = self._run_extract(opts, better_query) or {}
+                                    if info.get("_type") == "playlist" and info.get("entries"):
+                                        entries = info.get("entries") or []
+                                        if entries:
+                                            e = entries[0]
+                                            if e:
+                                                vid = e.get("id")
+                                                duration = e.get("duration")
+                                                alternatives = _search_youtube_alternatives(better_query, limit=5)
+                                                if vid:
+                                                    alternatives = [a for a in alternatives if a.get("video_id") != vid]
+                                                alternatives = alternatives[:4]
+                                                thumbnails = e.get("thumbnails") or []
+                                                best_thumb = thumbnails[0].get("url") if thumbnails else None
+                                                return {
+                                                    "kind": "video",
+                                                    "video_id": vid,
+                                                    "title": e.get("title"),
+                                                    "channel": e.get("uploader") or e.get("channel"),
+                                                    "duration_seconds": duration,
+                                                    "thumbnail_url": best_thumb,
+                                                    "url": f"https://www.youtube.com/watch?v={vid}" if vid else None,
+                                                    "source_url": url,
+                                                    "is_spotify": True,
+                                                    "spotify_type": "track",
+                                                    "youtube_alternatives": alternatives if alternatives else None,
+                                                }
+                                except yt_dlp.utils.DownloadError as exc:
+                                    detail = self._extract_yt_detail(str(exc))
+                                    log.error("Improved YouTube search failed for Spotify URL: %s", detail)
+                            # If we still have no results, return unavailable error
+                            raise MediaError(ErrorCode.UNAVAILABLE, raw="No YouTube matches found for Spotify track")
+                        return {
+                            "kind": "playlist",
+                            "playlist_id": sp_id or info.get("id"),
+                            "playlist_title": playlist_name,
+                            "title": playlist_name,
+                            "playlist_count": len(items),
+                            "playlist_items": items,
+                            "thumbnail_url": None,
+                            "channel": None,
+                            "source_url": url,
+                            "is_spotify": True,
+                        }
+                    else:
+                        vid = info.get("id")
+                        duration = info.get("duration")
+                        alternatives = _search_youtube_alternatives(yt_search_query, limit=5)
+                        if vid:
+                            alternatives = [a for a in alternatives if a.get("video_id") != vid]
+                        alternatives = alternatives[:4]
+                        thumbnails = info.get("thumbnails") or []
+                        best_thumb = thumbnails[0].get("url") if thumbnails else None
+                        result = {
+                            "kind": "video",
                             "video_id": vid,
-                            "title": e.get("title"),
-                            "channel": e.get("uploader") or e.get("channel"),
-                            "duration_seconds": e.get("duration"),
-                            "thumbnail_url": f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg" if vid else None,
+                            "title": info.get("title"),
+                            "channel": info.get("uploader") or info.get("channel"),
+                            "duration_seconds": duration,
+                            "thumbnail_url": best_thumb,
                             "url": f"https://www.youtube.com/watch?v={vid}" if vid else None,
-                        })
-                    return {
-                        "kind": "playlist",
-                        "playlist_id": sp_id or info.get("id"),
-                        "playlist_title": playlist_name,
-                        "title": playlist_name,  # UI-safe duplicate
-                        "playlist_count": len(items),
-                        "playlist_items": items,
-                        "thumbnail_url": None,
-                        "channel": None,
-                        "source_url": url,  # Original Spotify URL
-                        "is_spotify": spotify_info.get("type") == "playlist",
-                    }
-                else:
-                    # Single video - this is the main match for Spotify
-                    vid = info.get("id")
-                    duration = info.get("duration")
+                            "source_url": url,
+                            "is_spotify": True,
+                            "youtube_alternatives": alternatives if alternatives else None,
+                        }
+                        return result
+                raise MediaError(ErrorCode.INVALID_URL)
+            # Normal YouTube/playlist path (not Spotify)
+            parsed = validate_and_parse(url)
+            if parsed is None:
+                raise MediaError(ErrorCode.INVALID_URL)
+            if parsed.is_playlist:
+                target = url
+                radio_note = " (Mix/Radio)" if parsed.is_radio else ""
+                log.info("analyze: treating as playlist%s", radio_note)
+                return await asyncio.to_thread(self._analyze_playlist_sync, target)
+            target = normalize_single_video_url(url)
+            if parsed.is_radio:
+                log.info("analyze: radio link with video id, using single video %s", target)
+            return await asyncio.to_thread(self._analyze_video_sync, target)
 
-                    # Get YouTube alternatives (first 5 results)
-                    alternatives = _search_youtube_alternatives(yt_search_query, limit=5)
-
-                    # Remove the main video from alternatives if it appears there
-                    if vid:
-                        alternatives = [a for a in alternatives if a.get("video_id") != vid]
-
-                    # Limit to 4 additional alternatives (we have 1 main + 4 others = 5 total)
-                    alternatives = alternatives[:4]
-
-                    thumbnails = info.get("thumbnails") or []
-                    best_thumb = thumbnails[0].get("url") if thumbnails else None
-
-                    result = {
-                        "kind": "video",
-                        "video_id": vid,
-                        "title": info.get("title"),
-                        "channel": info.get("uploader") or info.get("channel"),
-                        "duration_seconds": duration,
-                        "thumbnail_url": best_thumb,
-                        "url": f"https://www.youtube.com/watch?v={vid}" if vid else None,
-                        "source_url": url,  # Original Spotify URL
-                        "is_spotify": True,
-                        "youtube_alternatives": alternatives if alternatives else None,
-                    }
-                    return result
-
-            # If extraction failed, fall through to invalid URL error
-            raise MediaError(ErrorCode.INVALID_URL)
-
-        parsed = validate_and_parse(url)
-        if parsed is None:
-            raise MediaError(ErrorCode.INVALID_URL)
-        if parsed.is_playlist:
-            target = url
-            radio_note = " (Mix/Radio)" if parsed.is_radio else ""
-            log.info("analyze: treating as playlist%s", radio_note)
-            return await asyncio.to_thread(self._analyze_playlist_sync, target)
-        # Single video (including radio links that still carry a v= id).
-        target = normalize_single_video_url(url)
-        if parsed.is_radio:
-            log.info("analyze: radio link with video id, using single video %s", target)
-        return await asyncio.to_thread(self._analyze_video_sync, target)
+        # Apply 60s timeout for all analyze calls (including Spotify searches)
+        try:
+            return await asyncio.wait_for(_analyze_with_timeout(), timeout=60.0)
+        except asyncio.TimeoutError:
+            log.error("analyze timeout: url=%s", url)
+            raise MediaError(ErrorCode.NETWORK, raw="Analysis took too long. Try again or check your network connection.")
 
     async def analyze_playlist(self, url: str) -> dict[str, Any]:
         return await asyncio.to_thread(self._analyze_playlist_sync, url)
@@ -958,16 +1085,23 @@ class MediaEngine:
                 raw_audio, info = await self._download_and_extract(job.url, job.bitrate, work_dir, job)
             self._mark_active(raw_audio)
 
-            # When a different alternative video was downloaded than the main
-            # preview match, the file name / tags must follow the REAL video,
-            # not the main match's title.
-            if used_alt and isinstance(info, dict):
+            # When a specific YouTube alternative is requested, the file name and
+            # tags must follow the metadata of that REAL video, not the
+            # generic search preview.
+            if youtube_video_id and isinstance(info, dict):
                 if info.get("title"):
                     preview["title"] = info.get("title")
                 if info.get("uploader") or info.get("channel"):
                     preview["channel"] = info.get("uploader") or info.get("channel")
                 if info.get("duration"):
                     preview["duration_seconds"] = int(info.get("duration"))
+                # Carry the alternative's thumbnail through so cover + queue
+                # reflect the REAL video, not match #1.
+                if not preview.get("thumbnail_url") or preview.get("video_id") != youtube_video_id:
+                    preview["thumbnail_url"] = (
+                        self._pick_thumbnail(info.get("thumbnails") if isinstance(info, dict) else None)
+                        or preview.get("thumbnail_url")
+                    )
 
             job.push_progress(100)
             job.set_state("converting")
@@ -1059,7 +1193,8 @@ class MediaEngine:
                         o["extractor_args"] = {"youtube": {"player_client": [client]}}
                     try:
                         with yt_dlp.YoutubeDL(o) as ydl:
-                            return ydl.download([clean_url]) or {}
+                            info = ydl.extract_info(clean_url, download=True) or {}
+                            return info
                     except yt_dlp.utils.DownloadError as exc:
                         last_exc = exc
                         detail = self._extract_yt_detail(str(exc))

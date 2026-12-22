@@ -1,6 +1,7 @@
 """Unit tests for title cleaning and file-name sanitisation."""
 
 from app.clean import clean_title, sanitize_filename
+from app.media import MediaEngine
 
 
 def test_clean_removes_official_markers():
@@ -91,3 +92,39 @@ def test_sanitize_length_limit():
 
 def test_sanitize_empty():
     assert sanitize_filename("") == "unknown"
+
+
+def test_playlist_requeue_failed_tracks_allows_repeated_retry():
+    """Repeated retries must work: failed tracks are reset to pending and the
+    job reopens to 'running' on every requeue, not only the first time."""
+    from app.media import PlaylistJob, Track
+
+    pjob = PlaylistJob("pl-test", "https://youtube.com/playlist?list=PL", "192", True, "Test")
+    t1 = Track(key="t1", video_id="v1", index=1, url="https://youtu.be/v1", title="Song 1")
+    t2 = Track(key="t2", video_id="v2", index=2, url="https://youtu.be/v2", title="Song 2")
+    t1.state = "error"
+    t1.error_code = "download_failed"
+    t2.state = "error"
+    t2.error_code = "download_failed"
+    pjob.update_track(t1)
+    pjob.update_track(t2)
+    pjob.state = "error"
+
+    # First retry: both errored tracks go back to pending, job reopens.
+    retried = MediaEngine.requeue_failed_tracks(None, pjob)
+    assert retried == 2
+    assert pjob.state == "running"
+    assert pjob.tracks["t1"].state == "pending"
+    assert pjob.tracks["t2"].state == "pending"
+    assert pjob.tracks["t1"].error_code is None
+    assert pjob.tracks["t2"].error_code is None
+
+    # Simulate failure again and retry a second time: backend must allow it.
+    pjob.tracks["t1"].state = "error"
+    pjob.tracks["t1"].error_code = "download_failed"
+    retried = MediaEngine.requeue_failed_tracks(None, pjob)
+    assert retried == 1
+    assert pjob.state == "running"
+    assert pjob.tracks["t1"].state == "pending"
+    assert pjob.tracks["t2"].state == "pending"  # untouched, still pending from before
+

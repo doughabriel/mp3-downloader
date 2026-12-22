@@ -106,6 +106,7 @@ export function PlaylistJobPanel({ jobId, playlistTitle, onToast, onComplete }: 
   const doRetry = async () => {
     if (retrying) return
     setRetrying(true)
+    finishedRef.current = false // allow the new run to reach a terminal state again
     try {
       const result = await retryFailedTracks(jobId)
       setTrackFilter('all')

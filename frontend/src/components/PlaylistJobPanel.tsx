@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useI18n } from '../i18n/I18nProvider'
 import { formatError } from '../i18n/translations'
 import {
@@ -31,14 +31,13 @@ export function PlaylistJobPanel({ jobId, playlistTitle, onToast, onComplete }: 
   const [trackFilter, setTrackFilter] = useState<'all' | 'error'>('all')
   const [retrying, setRetrying] = useState(false)
   const [subKey, setSubKey] = useState(0)
-  const finishedRef = useRef(false)
 
   useEffect(() => {
     const es = new EventSource(jobEventsUrl(jobId))
     let closed = false
-    finishedRef.current = false
-    // Marca questo run dell'effetto: finish() ignorato se subKey è cambiato
-    // nel frattempo (es. vecchio ES che invia eventi terminali dopo un retry).
+    // Ogni run dell'effetto ha il proprio flag di "finito": un run obsoleto
+    // (subKey cambiato nel frattempo) non può chiudere il run attuale.
+    let isFinished = false
     const runSubKey = subKey
     let gatePassed = subKey === 0
 
@@ -59,13 +58,13 @@ export function PlaylistJobPanel({ jobId, playlistTitle, onToast, onComplete }: 
     es.addEventListener('state', (ev) => {
       const { state } = JSON.parse((ev as MessageEvent).data) as { state: string }
       setJobState(state as typeof jobState)
-      if (gatePassed && runSubKey === subKey && state === 'done') finish('done')
-      if (gatePassed && runSubKey === subKey && state === 'error') finish('error')
+      if (gatePassed && runSubKey === subKey && !isFinished && state === 'done') finish('done')
+      if (gatePassed && runSubKey === subKey && !isFinished && state === 'error') finish('error')
     })
     es.addEventListener('done', (ev) => {
       const data = JSON.parse((ev as MessageEvent).data)
       if (data.error) setError({ code: data.error.code, message: data.error.message })
-      if (gatePassed && runSubKey === subKey) finish('done')
+      if (gatePassed && runSubKey === subKey && !isFinished) finish('done')
     })
     es.addEventListener('error', (ev) => {
       const data = (ev as MessageEvent).data
@@ -74,15 +73,15 @@ export function PlaylistJobPanel({ jobId, playlistTitle, onToast, onComplete }: 
         if (parsed.code && parsed.code !== 'error') {
           setError({ code: parsed.code, message: parsed.message ?? parsed.code })
         }
-        if (gatePassed && runSubKey === subKey) finish('error')
-      } else if (es.readyState === EventSource.CLOSED && runSubKey === subKey) {
+        if (gatePassed && runSubKey === subKey && !isFinished) finish('error')
+      } else if (es.readyState === EventSource.CLOSED && runSubKey === subKey && !isFinished) {
         finish('error')
       }
     })
 
     function finish(finalState: 'done' | 'error') {
-      if (finishedRef.current || closed || runSubKey !== subKey) return
-      finishedRef.current = true
+      if (isFinished || closed || runSubKey !== subKey) return
+      isFinished = true
       setJobState((cur) => (cur === 'preparing' || cur === 'running' ? finalState : cur))
       es.close()
       onComplete(finalState, playlistTitle)
@@ -105,11 +104,12 @@ export function PlaylistJobPanel({ jobId, playlistTitle, onToast, onComplete }: 
   const doRetry = async () => {
     if (retrying) return
     setRetrying(true)
-    finishedRef.current = false // allow the new run to reach a terminal state again
     try {
       const result = await retryFailedTracks(jobId)
       setTrackFilter('all')
       setJobState('running')
+      setError(null)
+      setGlobalPercent(0)
       setSubKey((k) => k + 1) // resubscribe: the stream replays history + new events
       onToast?.(t('retry_started', { n: result.retried }))
     } catch (err) {

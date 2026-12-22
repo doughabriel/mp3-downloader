@@ -37,10 +37,9 @@ export function PlaylistJobPanel({ jobId, playlistTitle, onToast, onComplete }: 
     const es = new EventSource(jobEventsUrl(jobId))
     let closed = false
     finishedRef.current = false
-    // The stream replays history on (re)subscribe: after a retry it contains
-    // the old 'done'/'error' terminal events. Gate them off until the new
-    // run's 'retry_start' marker (pushed by the backend before the job
-    // reopens) has been seen, or the panel would close itself mid-retry.
+    // Marca questo run dell'effetto: finish() ignorato se subKey è cambiato
+    // nel frattempo (es. vecchio ES che invia eventi terminali dopo un retry).
+    const runSubKey = subKey
     let gatePassed = subKey === 0
 
     const onTrack = (ev: MessageEvent) => {
@@ -60,13 +59,13 @@ export function PlaylistJobPanel({ jobId, playlistTitle, onToast, onComplete }: 
     es.addEventListener('state', (ev) => {
       const { state } = JSON.parse((ev as MessageEvent).data) as { state: string }
       setJobState(state as typeof jobState)
-      if (gatePassed && state === 'done') finish('done')
-      if (gatePassed && state === 'error') finish('error')
+      if (gatePassed && runSubKey === subKey && state === 'done') finish('done')
+      if (gatePassed && runSubKey === subKey && state === 'error') finish('error')
     })
     es.addEventListener('done', (ev) => {
       const data = JSON.parse((ev as MessageEvent).data)
       if (data.error) setError({ code: data.error.code, message: data.error.message })
-      if (gatePassed) finish('done')
+      if (gatePassed && runSubKey === subKey) finish('done')
     })
     es.addEventListener('error', (ev) => {
       const data = (ev as MessageEvent).data
@@ -75,14 +74,14 @@ export function PlaylistJobPanel({ jobId, playlistTitle, onToast, onComplete }: 
         if (parsed.code && parsed.code !== 'error') {
           setError({ code: parsed.code, message: parsed.message ?? parsed.code })
         }
-        if (gatePassed) finish('error')
-      } else if (es.readyState === EventSource.CLOSED) {
+        if (gatePassed && runSubKey === subKey) finish('error')
+      } else if (es.readyState === EventSource.CLOSED && runSubKey === subKey) {
         finish('error')
       }
     })
 
     function finish(finalState: 'done' | 'error') {
-      if (finishedRef.current || closed) return
+      if (finishedRef.current || closed || runSubKey !== subKey) return
       finishedRef.current = true
       setJobState((cur) => (cur === 'preparing' || cur === 'running' ? finalState : cur))
       es.close()

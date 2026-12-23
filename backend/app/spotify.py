@@ -57,8 +57,8 @@ def extract_spotify_track_info(url: str) -> Optional[Dict[str, Any]]:
                 "search_query": search_query,
             }
         elif spotify_type == "playlist":
-            # For playlists, search by ID
-            search_query = f"ytsearch5:spotify {identifier}"
+            # For playlists, return minimal info - real extraction happens in media.py
+            # NO YOUTUBE SEARCH FALLBACK for playlists - this prevents fake matches
             return {
                 "type": "playlist",
                 "spotify_id": identifier,
@@ -67,7 +67,7 @@ def extract_spotify_track_info(url: str) -> Optional[Dict[str, Any]]:
                 "album": None,
                 "duration_ms": None,
                 "thumbnail_url": None,
-                "search_query": search_query,
+                "search_query": "",  # Empty to avoid fake YouTube matches
             }
         elif spotify_type == "album":
             # For albums, treat as single track for now

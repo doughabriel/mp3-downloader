@@ -210,10 +210,10 @@ def _extract_spotify_playlist_info(url: str) -> dict | None:
         parsed = urllib.request.urlparse(url)
         path_parts = parsed.path.strip('/').split('/')
 
-        if len(path_parts) < 3 or path_parts[1] != "playlist":
+        if len(path_parts) < 2 or path_parts[0] != "playlist":
             return None
 
-        playlist_id = path_parts[2]
+        playlist_id = path_parts[1]
         # Spotify playlist track extraction is not publicly available without authentication
         # The public Spotify API requires OAuth, and the web player endpoints are blocked for automated requests
         # We cannot extract the actual track list from Spotify playlists
@@ -221,6 +221,8 @@ def _extract_spotify_playlist_info(url: str) -> dict | None:
 
         log.warning("Spotify playlist %s cannot be processed: track extraction not available without authentication", playlist_id)
         raise MediaError(ErrorCode.UNAVAILABLE, "Spotify playlist track extraction not available. Please provide a YouTube playlist link or use local mode with cookies.")
+    except MediaError:
+        raise
     except Exception:
         return None
 
@@ -851,7 +853,8 @@ class MediaEngine:
         # Timeout wrapper: 60s total for Spotify YouTube search; raises TimeoutError => MEDIA_API_TIMEOUT
         async def _analyze_with_timeout() -> dict[str, Any]:
             # For Spotify searches, increase socket_timeout to 60s to avoid hanging on slow network
-            if validate_and_parse(url) and validate_and_parse(url).is_spotify:
+            parsed = validate_and_parse(url)
+            if parsed and parsed.is_spotify:
                 spotify_info = _extract_spotify_track_info(url) or _extract_spotify_playlist_info(url)
                 if spotify_info:
                     yt_search_query = spotify_info.get("search_query", "")

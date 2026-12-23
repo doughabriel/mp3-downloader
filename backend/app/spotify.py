@@ -290,9 +290,202 @@ def embed_spotify_tags(mp3_path: str, metadata: Dict[str, Any]) -> bool:
         return False
 
 
+def _spotify_oembed(url: str) -> Optional[Dict[str, Any]]:
+    """Fetch Spotify oEmbed data for a URL."""
+    oembed_url = f"https://open.spotify.com/oembed?url={url}"
+    try:
+        req = urllib.request.Request(oembed_url, headers={'User-Agent': _USER_AGENT})
+        with urllib.request.urlopen(req, timeout=10) as response:
+            return json.loads(response.read().decode())
+    except Exception as e:
+        log.warning("spotify: oEmbed failed for %s: %s", url, e)
+        return None
+
+
+def get_spotify_access_token(sp_dc: str) -> Optional[str]:
+    """Get Spotify access token from sp_dc cookie.
+
+    This mimics the Spotify web player's auth flow to get an access token
+    from the sp_dc session cookie.
+    """
+    try:
+        import urllib.request
+        import urllib.error
+        import ssl
+
+        # Spotify web player auth endpoint (public endpoint used by web player)
+        auth_url = "https://open.spotify.com/get_access_token?reason=transport&productType=web_player"
+
+        headers = {
+            'User-Agent': _USER_AGENT,
+            'Accept': 'application/json',
+            'Accept-Language': 'en-US,en;q=0.9',
+            'Referer': 'https://open.spotify.com/',
+            'Origin': 'https://open.spotify.com',
+        }
+
+        # Add the sp_dc cookie
+        cookie_str = f"sp_dc={sp_dc}"
+        headers['Cookie'] = cookie_str
+
+        # Create SSL context (bypass verification for simplicity)
+        ssl_context = ssl.create_default_context()
+        ssl_context.check_hostname = False
+        ssl_context.verify_mode = ssl.CERT_NONE
+
+        req = urllib.request.Request(auth_url, headers=headers)
+        with urllib.request.urlopen(req, timeout=15, context=ssl_context) as response:
+            data = json.loads(response.read().decode())
+            return data.get('accessToken')
+    except Exception as e:
+        log.warning("spotify: failed to get access token from sp_dc: %s", e)
+        return None
+
+
+def get_spotify_playlist_tracks(playlist_id: str, access_token: str) -> List[Dict[str, Any]]:
+    """Get all tracks from a Spotify playlist using the Web API.
+
+    Args:
+        playlist_id: Spotify playlist ID
+        access_token: Spotify access token
+
+    Returns:
+        List of track dicts with id, name, artist, duration_ms, album info
+    """
+    try:
+        import urllib.request
+        import urllib.error
+        import ssl
+
+        all_tracks = []
+        limit = 100
+        offset = 0
+
+        headers = {
+            'Authorization': f'Bearer {access_token}',
+            'Accept': 'application/json',
+            'User-Agent': _USER_AGENT,
+        }
+
+        ssl_context = ssl.create_default_context()
+        ssl_context.check_hostname = False
+        ssl_context.verify_mode = ssl.CERT_NONE
+
+        while True:
+            url = f"https://api.spotify.com/v1/playlists/{playlist_id}/tracks?limit={limit}&offset={offset}"
+            req = urllib.request.Request(url, headers=headers)
+
+            with urllib.request.urlopen(req, timeout=15, context=ssl_context) as response:
+                data = json.loads(response.read().decode())
+
+            items = data.get('items', [])
+            for item in items:
+                track = item.get('track')
+                if not track or track.get('is_local', False):
+                    continue
+
+                track_id = track.get('id')
+                name = track.get('name', '')
+                artists = track.get('artists', [])
+                artist = ', '.join(a.get('name', '') for a in artists)
+                album = track.get('album', {})
+                album_name = album.get('name', '')
+                duration_ms = track.get('duration_ms')
+
+                # Get album cover art
+                thumbnail_url = None
+                images = album.get('images', [])
+                if images:
+                    # Use the 300x300 image if available, otherwise the first
+                    for img in images:
+                        if img.get('width') == 300 and img.get('height') == 300:
+                            thumbnail_url = img.get('url')
+                            break
+                    if not thumbnail_url and images:
+                        thumbnail_url = images[0].get('url')
+
+                all_tracks.append({
+                    'spotify_id': track_id,
+                    'title': name,
+                    'artist': artist,
+                    'album': album_name,
+                    'duration_ms': duration_ms,
+                    'thumbnail_url': thumbnail_url,
+                })
+
+            # Check if there are more tracks
+            if not data.get('next'):
+                break
+            offset += limit
+
+            # Safety limit - Spotify playlists can be large
+            if len(all_tracks) >= 1000:
+                log.warning("spotify: playlist %s has more than 1000 tracks, stopping", playlist_id)
+                break
+
+        return all_tracks
+    except Exception as e:
+        log.warning("spotify: failed to get playlist tracks for %s: %s", playlist_id, e)
+        return []
+
+
+def search_youtube_for_spotify_track(title: str, artist: str) -> Optional[str]:
+    """Search YouTube for a Spotify track and return the best video_id."""
+    try:
+        import yt_dlp
+
+        # Try different search queries
+        queries = [
+            f"{title} {artist}",
+            f"{title} {artist} official audio",
+            f"{title} {artist} official video",
+        ]
+
+        for query in queries:
+            search_query = f"ytsearch5:{query}"
+            opts = {
+                'quiet': True,
+                'extract_flat': True,
+                'skip_download': True,
+                'default_search': 'ytsearch',
+                'ignoreerrors': True,
+            }
+
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(search_query, download=False)
+                entries = info.get('entries') or []
+
+                if entries:
+                    # Try to find the best match
+                    for entry in entries:
+                        if not entry:
+                            continue
+                        entry_title = (entry.get('title') or '').lower()
+                        entry_artist = (entry.get('uploader') or entry.get('channel') or '').lower()
+
+                        # Exact match
+                        if title.lower() in entry_title and artist.lower() in entry_artist:
+                            return entry.get('id')
+
+                        # Fuzzy match - if title contains artist or vice versa
+                        if artist.lower() in entry_title and title.lower() in entry_title:
+                            return entry.get('id')
+
+                    # Fallback to first result
+                    first = entries[0]
+                    if first:
+                        return first.get('id')
+    except Exception as e:
+        log.warning("spotify: YouTube search failed for %s - %s: %s", title, artist, e)
+    return None
+
+
 __all__ = [
     "extract_spotify_track_info",
     "search_youtube_alternatives",
     "rank_youtube_alternatives",
     "embed_spotify_tags",
+    "get_spotify_access_token",
+    "get_spotify_playlist_tracks",
+    "search_youtube_for_spotify_track",
 ]

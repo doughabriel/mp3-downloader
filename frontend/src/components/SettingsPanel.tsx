@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, Fragment } from 'react'
 import { useI18n } from '../i18n/I18nProvider'
 import { getApiBase } from '../apiBase'
 
@@ -24,6 +24,7 @@ interface DesktopSettings {
   cookies_from_browser: string
   cookies_file: string
   cookies_enabled: boolean
+  spotify_sp_dc: string
 }
 
 export function SettingsPanel() {
@@ -177,7 +178,7 @@ export function SettingsPanel() {
           <span className="text-sm text-slate-300">{t('settings_cookies_use')}</span>
         </div>
         {settings?.cookies_enabled && (
-          <>
+          <Fragment>
             <label className="block text-xs font-medium text-slate-400">{t('settings_cookies_browser')}</label>
             <select
               value={settings.cookies_from_browser || ''}
@@ -197,8 +198,19 @@ export function SettingsPanel() {
               placeholder="C:\...\cookies.txt"
               className="mb-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-slate-300 placeholder:text-slate-600"
             />
-            <p className="text-xs text-slate-500">{t('settings_cookie_note')}</p>
-          </>
+            <p className="text-xs text-slate-500 mb-4">{t('settings_cookie_note')}</p>
+
+            {/* Spotify session cookie */}
+            <label className="block text-xs font-medium text-slate-400">{t('settings_spotify_session')}</label>
+            <input
+              type="password"
+              value={settings.spotify_sp_dc || ''}
+              onChange={(e) => patch({ spotify_sp_dc: e.target.value })}
+              placeholder="sp_dc cookie value"
+              className="mb-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-slate-300 placeholder:text-slate-600"
+            />
+            <p className="text-xs text-slate-500">{t('settings_spotify_session_hint')}</p>
+          </Fragment>
         )}
       </div>
 

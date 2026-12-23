@@ -199,30 +199,22 @@ def _scrape_spotify_track_page(url: str) -> tuple[str, str] | None:
 
 
 def _extract_spotify_playlist_info(url: str) -> dict | None:
-    """Extract Spotify playlist info via lightweight scraping.
+    """Return a dict identifying the playlist (no track data — the engine method
+    `_extract_spotify_playlist_tracks` handles actual extraction).
 
-    Spotify playlist track extraction is not publicly available without authentication.
-    Instead of returning fake YouTube matches, we return a clear error to the caller.
-
-    Returns dict with playlist_title, or None if extraction fails.
+    Returns a dict with `type` and `spotify_id` for playlist URLs, or None otherwise.
     """
     try:
         parsed = urllib.request.urlparse(url)
         path_parts = parsed.path.strip('/').split('/')
 
+        # URL: https://open.spotify.com/playlist/36bzflyK94vil20dTCBc8Q
+        # parts: ['playlist', '36bzflyK94vil20dTCBc8Q']
         if len(path_parts) < 2 or path_parts[0] != "playlist":
             return None
 
         playlist_id = path_parts[1]
-        # Spotify playlist track extraction is not publicly available without authentication
-        # The public Spotify API requires OAuth, and the web player endpoints are blocked for automated requests
-        # We cannot extract the actual track list from Spotify playlists
-        # Instead of returning fake YouTube matches, we raise an error
-
-        log.warning("Spotify playlist %s cannot be processed: track extraction not available without authentication", playlist_id)
-        raise MediaError(ErrorCode.UNAVAILABLE, "Spotify playlist track extraction not available. Please provide a YouTube playlist link or use local mode with cookies.")
-    except MediaError:
-        raise
+        return {"type": "playlist", "spotify_id": playlist_id}
     except Exception:
         return None
 
@@ -900,90 +892,47 @@ class MediaEngine:
                         sp_name = (spotify_info.get("title") or "").strip()
                         sp_id = spotify_info.get("spotify_id") or ""
                         playlist_name = sp_name or (f"Spotify playlist {sp_id}" if sp_id else "Spotify playlist")
-                        items = []
-                        if not entries and self.cookies.enabled and sp_id:
-                            try:
-                                direct_opts = self._ydl_opts(Path("."), playlist=True)
-                                direct_opts["extract_flat"] = "in_playlist"
-                                with yt_dlp.YoutubeDL(direct_opts) as ydl:
-                                    direct_info = ydl.extract_info(url, download=False) or {}
-                                entries = (direct_info.get("entries") or [])[:500]
-                            except Exception as exc:
-                                log.warning("direct Spotify listing failed, keeping search results: %s", exc)
-                        # If we have entries but they're clearly from a generic YouTube search (not Spotify tracks),
-                        # and we have no better way to verify, warn the user that results are approximate
-                        # The search_query was "ytsearch20:{title}" or "ytsearch20:spotify {id}"
-                        # which will find YouTube videos matching that text, not the actual Spotify tracks
-                        for i, e in enumerate(entries[:50]):
-                            if not e:
-                                continue
-                            vid = e.get("id")
-                            items.append({
-                                "index": i + 1,
-                                "video_id": vid,
-                                "title": e.get("title"),
-                                "channel": e.get("uploader") or e.get("channel"),
-                                "duration_seconds": e.get("duration"),
-                                "thumbnail_url": f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg" if vid else None,
-                                "url": f"https://www.youtube.com/watch?v={vid}" if vid else None,
-                            })
-                        # If we have a Spotify track but no results, treat as unavailable instead of empty playlist
-                        if is_spotify_track and len(items) == 0:
-                            # Try improved search with scraped metadata
-                            scraped = _scrape_spotify_track_page(url)
-                            if scraped:
-                                title, artist = scraped
-                                better_query = f"ytsearch5:{title} {artist}".strip()
-                                try:
-                                    opts = self._ydl_opts(Path("."))
-                                    opts["extract_flat"] = True
-                                    opts.pop("noplaylist", None)
-                                    opts["socket_timeout"] = 30
-                                    info = self._run_extract(opts, better_query) or {}
-                                    if info.get("_type") == "playlist" and info.get("entries"):
-                                        entries = info.get("entries") or []
-                                        if entries:
-                                            e = entries[0]
-                                            if e:
-                                                vid = e.get("id")
-                                                duration = e.get("duration")
-                                                alternatives = _search_youtube_alternatives(better_query, limit=5)
-                                                if vid:
-                                                    alternatives = [a for a in alternatives if a.get("video_id") != vid]
-                                                alternatives = alternatives[:4]
-                                                thumbnails = e.get("thumbnails") or []
-                                                best_thumb = thumbnails[0].get("url") if thumbnails else None
-                                                return {
-                                                    "kind": "video",
-                                                    "video_id": vid,
-                                                    "title": e.get("title"),
-                                                    "channel": e.get("uploader") or e.get("channel"),
-                                                    "duration_seconds": duration,
-                                                    "thumbnail_url": best_thumb,
-                                                    "url": f"https://www.youtube.com/watch?v={vid}" if vid else None,
-                                                    "source_url": url,
-                                                    "is_spotify": True,
-                                                    "spotify_type": "track",
-                                                    "youtube_alternatives": alternatives if alternatives else None,
-                                                }
-                                except yt_dlp.utils.DownloadError as exc:
-                                    detail = self._extract_yt_detail(str(exc))
-                                    log.error("Improved YouTube search failed for Spotify URL: %s", detail)
-                            # If we still have no results, return unavailable error
-                            raise MediaError(ErrorCode.UNAVAILABLE, raw="No YouTube matches found for Spotify track")
-                        return {
-                            "kind": "playlist",
-                            "playlist_id": sp_id or info.get("id"),
-                            "playlist_title": playlist_name,
-                            "title": playlist_name,
-                            "playlist_count": len(items),
-                            "playlist_items": items,
-                            "thumbnail_url": None,
-                            "channel": None,
-                            "source_url": url,
-                            "is_spotify": True,
-                            "spotify_note": "Spotify playlist metadata extraction limited to YouTube search results. The returned tracks are YouTube matches for the playlist title, not the actual Spotify tracks. For full track listing, please provide a YouTube playlist link or use the local mode with cookies.",
-                        }
+
+                        # Try to extract real Spotify tracks using authentication/cookies
+                        real_tracks = None
+                        if sp_id and self.cookies.enabled:
+                            real_tracks = self._extract_spotify_playlist_tracks(sp_id)
+
+                        if real_tracks:
+                            # We have real tracks from Spotify API - use them
+                            items = []
+                            for i, track in enumerate(real_tracks[:500]):  # Limit to 500 tracks
+                                items.append({
+                                    "index": i + 1,
+                                    "video_id": track.get("video_id"),
+                                    "title": track.get("title"),
+                                    "channel": track.get("artist"),
+                                    "duration_seconds": track.get("duration_seconds"),
+                                    "thumbnail_url": track.get("thumbnail_url"),
+                                    "url": track.get("url"),
+                                })
+
+                            return {
+                                "kind": "playlist",
+                                "playlist_id": sp_id,
+                                "playlist_title": playlist_name,
+                                "title": playlist_name,
+                                "playlist_count": len(items),
+                                "playlist_items": items,
+                                "thumbnail_url": None,
+                                "channel": None,
+                                "source_url": url,
+                                "is_spotify": True,
+                                "spotify_note": None,  # Real tracks extracted, no note needed
+                                "spotify_tracks_found": len(real_tracks),
+                                "spotify_tracks_extracted": len(items),
+                            }
+                        else:
+                            # Fallback: return clear error instead of fake YouTube matches
+                            raise MediaError(
+                                ErrorCode.UNAVAILABLE,
+                                "Spotify playlist track extraction not available. Please provide a YouTube playlist link or use local mode with cookies."
+                            )
                     else:
                         vid = info.get("id")
                         duration = info.get("duration")
@@ -1579,91 +1528,68 @@ class MediaEngine:
             raise MediaError(ErrorCode.CONVERSION_FAILED, raw="ffmpeg produced no output")
 
     def _extract_spotify_playlist_tracks(self, playlist_id: str) -> list[dict] | None:
-        """Extract real tracks from a Spotify playlist using Spotify's public API.
+        """Extract real tracks from a Spotify playlist using Spotify's public API with cookies.
 
         Returns list of track dicts with: video_id, title, artist, duration_seconds,
         thumbnail_url, url, spotify_id. Returns None if extraction fails.
         """
         try:
-            # Step 1: Get Spotify access token (public endpoint)
-            token_url = "https://open.spotify.com/get_access_token"
-            req = urllib.request.Request(token_url, headers={
-                'User-Agent': _USER_AGENT,
-                'Accept': 'application/json',
-                'Accept-Language': 'en-US,en;q=0.9',
-                'Referer': 'https://open.spotify.com/',
-                'Origin': 'https://open.spotify.com',
-            })
-            with urllib.request.urlopen(req, timeout=10) as response:
-                token_data = json.loads(response.read().decode())
-                access_token = token_data.get('accessToken')
-                if not access_token:
-                    log.warning("Spotify token request failed: %s", token_data)
-                    return None
+            import urllib.request
+            import urllib.error
+            import ssl
 
-            # Step 2: Fetch playlist tracks using Spotify Web API (public)
-            tracks_url = f"https://api.spotify.com/v1/playlists/{playlist_id}/tracks?limit=100"
-            tracks_headers = {
-                'Authorization': f'Bearer {access_token}',
-                'User-Agent': _USER_AGENT,
-                'Accept': 'application/json',
-            }
+            # Use the new Spotify module functions for better handling
+            from .spotify import get_spotify_access_token, get_spotify_playlist_tracks, search_youtube_for_spotify_track
 
+            # Get access token from sp_dc cookie if configured
+            access_token = None
+            if self.settings.spotify_sp_dc:
+                access_token = get_spotify_access_token(self.settings.spotify_sp_dc)
+                if access_token:
+                    log.info("spotify: got access token from sp_dc cookie for playlist %s", playlist_id)
+                else:
+                    log.warning("spotify: failed to get access token from sp_dc cookie for playlist %s", playlist_id)
+            else:
+                log.info("spotify: no sp_dc cookie configured, cannot extract Spotify playlist tracks")
+                return None
+
+            if not access_token:
+                return None
+
+            # Get all tracks from Spotify playlist
+            spotify_tracks = get_spotify_playlist_tracks(playlist_id, access_token)
+            if not spotify_tracks:
+                log.warning("spotify: no tracks found in playlist %s", playlist_id)
+                return None
+
+            log.info("spotify: found %d tracks in playlist %s", len(spotify_tracks), playlist_id)
+
+            # Convert to our track format with YouTube search
             all_tracks = []
-            next_url = tracks_url
+            for track in spotify_tracks:
+                title = track.get('title', '')
+                artist = track.get('artist', '')
+                album_name = track.get('album', '')
+                duration_ms = track.get('duration_ms')
+                thumbnail_url = track.get('thumbnail_url')
+                spotify_id = track.get('spotify_id', '')
 
-            # Step 3: Paginate through all tracks (Spotify API paginates)
-            while next_url:
-                req = urllib.request.Request(next_url, headers=tracks_headers)
-                with urllib.request.urlopen(req, timeout=15) as response:
-                    data = json.loads(response.read().decode())
+                # Search YouTube for this specific track
+                video_id = None
+                if title and artist:
+                    video_id = search_youtube_for_spotify_track(title, artist)
 
-                items = data.get('items', [])
-                for item in items:
-                    track = item.get('track')
-                    if not track or track.get('is_local', False):
-                        continue
-
-                    spotify_id = track.get('id')
-                    title = track.get('name', '')
-                    artists = track.get('artists', [])
-                    artist = ', '.join(a.get('name', '') for a in artists)
-                    album = track.get('album', {})
-                    album_name = album.get('name', '')
-                    duration_ms = track.get('duration_ms')
-
-                    # Get album cover art
-                    thumbnail_url = None
-                    images = album.get('images', [])
-                    if images:
-                        # Use the 300x300 image if available, otherwise the first
-                        for img in images:
-                            if img.get('width') == 300 and img.get('height') == 300:
-                                thumbnail_url = img.get('url')
-                                break
-                        if not thumbnail_url and images:
-                            thumbnail_url = images[0].get('url')
-
-                    # Search YouTube for this specific track
-                    search_query = f"ytsearch1:{title} {artist}".strip()
-                    video_id = self._search_youtube_for_spotify_track(search_query)
-
-                    track_dict = {
-                        "spotify_id": spotify_id,
-                        "title": title,
-                        "artist": artist,
-                        "album": album_name,
-                        "duration_seconds": duration_ms // 1000 if duration_ms else None,
-                        "thumbnail_url": thumbnail_url,
-                        "url": f"https://www.youtube.com/watch?v={video_id}" if video_id else None,
-                        "video_id": video_id,
-                    }
-                    all_tracks.append(track_dict)
-
-                next_url = data.get('next')
-                if next_url:
-                    # The next URL is a full URL, keep it
-                    pass
+                track_dict = {
+                    "spotify_id": spotify_id,
+                    "title": title,
+                    "artist": artist,
+                    "album": album_name,
+                    "duration_seconds": duration_ms // 1000 if duration_ms else None,
+                    "thumbnail_url": thumbnail_url,
+                    "url": f"https://www.youtube.com/watch?v={video_id}" if video_id else None,
+                    "video_id": video_id,
+                }
+                all_tracks.append(track_dict)
 
             log.info("Extracted %d tracks from Spotify playlist %s", len(all_tracks), playlist_id)
             return all_tracks

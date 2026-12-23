@@ -84,6 +84,7 @@ class Settings:
     # the personal session never gets exposed on a public server.
     cookies_from_browser: str = field(default_factory=lambda: os.getenv("COOKIES_FROM_BROWSER", "").lower())
     cookies_file: str = field(default_factory=lambda: os.getenv("COOKIES_FILE", ""))
+    spotify_sp_dc: str = field(default_factory=lambda: os.getenv("SPOTIFY_SP_DC", ""))
 
     @property
     def cookies_enabled(self) -> bool:

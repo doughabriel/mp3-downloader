@@ -322,6 +322,8 @@ const en: Dict = {
   spotify_playlist: "Spotify Playlist",
   spotify_main_recommended: "Match #1 (Recommended)",
   spotify_restore_main: "Restore Match #1",
+  spotify_session: "Spotify session cookie (sp_dc)",
+  spotify_session_hint: "Optional: enable full Spotify playlist extraction (requires authentication)",
   predicted_filename: "Predicted filename:",
 
   /* Bitrate descriptions — displayed next to the selection */

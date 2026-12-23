@@ -85,6 +85,7 @@ const it: Dict = {
   retry_started: "{n} tracce in coda per il retry",
   show_all: "Mostra tutte",
   no_errors: "Nessun errore presente",
+  no_tracks: "Nessuna traccia",
   // ---- Phase 4: admin, log, desktop settings ----
   admin: "Admin",
   admin_login: "Accedi all'area Admin",
@@ -246,6 +247,7 @@ const en: Dict = {
   not_a_playlist: "This link is not a playlist.",
   all_failed: "All tracks failed: check the per-row messages.",
   track_errors: "{n} tracks with errors",
+  no_tracks: "No tracks",
   // ---- Phase 4: admin, log, desktop settings ----
   admin: "Admin",
   admin_login: "Access the Admin area",

@@ -28,7 +28,7 @@ export function PlaylistJobPanel({ jobId, playlistTitle, onToast, onComplete }: 
   const [jobState, setJobState] = useState<'preparing' | 'running' | 'done' | 'error'>('preparing')
   const [error, setError] = useState<{ code: string; message: string } | null>(null)
   const [globalPercent, setGlobalPercent] = useState(0)
-  const [trackFilter, setTrackFilter] = useState<'all' | 'error'>('all')
+  const [trackFilter, setTrackFilter] = useState<'all' | 'completed' | 'in_progress' | 'error'>('all')
   const [retrying, setRetrying] = useState(false)
   const [subKey, setSubKey] = useState(0)
 
@@ -99,7 +99,13 @@ export function PlaylistJobPanel({ jobId, playlistTitle, onToast, onComplete }: 
   const completed = list.filter((tr) => tr.state === 'done').length
   const failed = list.filter((tr) => tr.state === 'error').length
   const inProgress = total - completed - failed
-  const shown = trackFilter === 'error' ? list.filter((tr) => tr.state === 'error') : list
+  const shown = trackFilter === 'error'
+    ? list.filter((tr) => tr.state === 'error')
+    : trackFilter === 'completed'
+    ? list.filter((tr) => tr.state === 'done')
+    : trackFilter === 'in_progress'
+    ? list.filter((tr) => tr.state === 'pending' || tr.state === 'downloading' || tr.state === 'converting')
+    : list
 
   const doRetry = async () => {
     if (retrying) return
@@ -169,12 +175,28 @@ export function PlaylistJobPanel({ jobId, playlistTitle, onToast, onComplete }: 
           >
             {t('all')}: <b className="tabular-nums text-slate-200">{total}</b>
           </button>
-          <span className="px-1">
-            {t('completed')}: <b className="text-green-300">{completed}</b>
-          </span>
-          <span className="px-1">
-            {t('processing')}: <b className="text-slate-200">{inProgress}</b>
-          </span>
+          <button
+            type="button"
+            onClick={() => setTrackFilter('completed')}
+            className={`rounded-md px-2 py-0.5 font-medium transition ${
+              trackFilter === 'completed'
+                ? 'bg-green-600 text-white'
+                : 'text-slate-400 hover:bg-slate-700 hover:text-slate-200'
+            }`}
+          >
+            {t('completed')}: <b className="tabular-nums text-green-300">{completed}</b>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTrackFilter('in_progress')}
+            className={`rounded-md px-2 py-0.5 font-medium transition ${
+              trackFilter === 'in_progress'
+                ? 'bg-blue-600 text-white'
+                : 'text-slate-400 hover:bg-slate-700 hover:text-slate-200'
+            }`}
+          >
+            {t('processing')}: <b className="tabular-nums text-slate-200">{inProgress}</b>
+          </button>
           <button
             type="button"
             disabled={failed === 0}
@@ -216,7 +238,9 @@ export function PlaylistJobPanel({ jobId, playlistTitle, onToast, onComplete }: 
       {/* per-track rows */}
       <ul className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
         {shown.length === 0 ? (
-          <li className="px-1 py-2 text-xs text-slate-500">{t('no_errors')}</li>
+          <li className="px-1 py-2 text-xs text-slate-500">
+            {trackFilter === 'error' ? t('no_errors') : t('no_tracks')}
+          </li>
         ) : (
           shown.map((tr) => (
           <li

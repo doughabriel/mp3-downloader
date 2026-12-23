@@ -56,3 +56,26 @@ def test_analyze_spotify_playlist_empty_search_query(engine):
                     # Verify no ytsearch was passed to _run_extract by checking that
                     # we didn't crash on empty search_query
                     assert "is not a valid URL" not in str(e)
+
+def test_analyze_spotify_playlist_no_cookies_unavailable_no_ytdlp(engine):
+    """Regression: a Spotify playlist URL without cookies must raise a clean
+    UNAVAILABLE and never reach yt-dlp (no ''/' ' URLs, no fake YouTube matches)."""
+    import asyncio
+    engine.cookies.enabled = False
+    with patch.object(engine, '_extract_spotify_playlist_tracks_public', return_value=None), \
+         patch.object(engine, '_run_extract', side_effect=AssertionError("yt-dlp must not be called for a cookie-less Spotify playlist")):
+        with pytest.raises(MediaError) as exc_info:
+            asyncio.run(engine.analyze("https://open.spotify.com/playlist/36bzflyK94vil20dTCBc8Q"))
+    assert exc_info.value.code == ErrorCode.UNAVAILABLE
+    assert "not a valid URL" not in str(exc_info.value)
+
+def test_analyze_spotify_track_blank_search_query_unavailable(engine):
+    """Regression: a blank/whitespace search_query must become a clean
+    UNAVAILABLE, not a yt-dlp '[generic] '' is not a valid URL' NETWORK error."""
+    import asyncio
+    fake = {"type": "track", "spotify_id": "abc123", "title": "t", "artist": "", "search_query": " "}
+    with patch('app.media._extract_spotify_track_info', return_value=fake), \
+         patch.object(engine, '_run_extract', side_effect=AssertionError("blank query must not reach yt-dlp")):
+        with pytest.raises(MediaError) as exc_info:
+            asyncio.run(engine.analyze("https://open.spotify.com/track/abc123"))
+    assert exc_info.value.code == ErrorCode.UNAVAILABLE

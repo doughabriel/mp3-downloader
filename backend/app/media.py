@@ -929,8 +929,14 @@ class MediaEngine:
                 else:
                     spotify_info = _extract_spotify_track_info(url)
                     if spotify_info:
-                        yt_search_query = spotify_info.get("search_query", "")
-                        if not yt_search_query:
+                        # Guard against a blank/whitespace search query: an empty
+                        # string would reach yt-dlp as "[generic] '' is not a
+                        # valid URL" and mis-report as NETWORK instead of UNAVAILABLE.
+                        yt_search_query = (spotify_info.get("search_query") or "").strip()
+                        # A bare "ytsearch5:" (empty term) or blank query must not
+                        # reach yt-dlp: it would raise "'' is not a valid URL" or
+                        # "Unsupported url scheme" and mis-report as NETWORK.
+                        if not yt_search_query or not yt_search_query.split(":", 1)[-1].strip():
                             raise MediaError(ErrorCode.UNAVAILABLE, "Spotify track metadata not available without authentication.")
                         opts = self._ydl_opts(Path("."))
                         opts["extract_flat"] = True

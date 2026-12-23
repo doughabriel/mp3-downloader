@@ -35,6 +35,7 @@ export function SettingsPanel() {
   const [selectedFolder, setSelectedFolder] = useState<string>('')
   const [saveMessage, setSaveMessage] = useState<string>('')
   const [isPickingFolder, setIsPickingFolder] = useState(false)
+  const [showGuide, setShowGuide] = useState(false)
 
   // Load settings on mount / when panel becomes visible
   useEffect(() => {
@@ -210,7 +211,58 @@ export function SettingsPanel() {
               className="mb-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-slate-300 placeholder:text-slate-600"
             />
             <p className="text-xs text-slate-500">{t('settings_spotify_session_hint')}</p>
-          </Fragment>
+            <p className="text-xs text-slate-500">{t('spotify_guide_toggle')}</p>
+            <div className="mt-3 border border-slate-700 rounded-lg">
+              <button
+                type="button"
+                onClick={() => setShowGuide(!showGuide)}
+                className="w-full flex items-center justify-between px-4 py-2 text-left text-xs font-medium text-slate-300 transition hover:bg-slate-800/50"
+              >
+                <span>{t('spotify_guide_title')}</span>
+                <span className="text-[10px]">{showGuide ? '▲' : '▼'}</span>
+              </button>
+              {showGuide && (
+                <div className="px-4 py-3 text-xs text-slate-300 space-y-2">
+                  <p>{t('spotify_guide_step_1')}</p>
+                  <p>{t('spotify_guide_step_2')}</p>
+                  <p>{t('spotify_guide_step_3')}</p>
+                  <p>{t('spotify_guide_step_4')}</p>
+                  <p>{t('spotify_guide_step_5')}</p>
+                  <p className="mt-2 text-slate-500">{t('spotify_guide_security')}</p>
+                  <div className="mt-2 flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const guideText = [
+                          t('spotify_guide_title'),
+                          t('spotify_guide_step_1'),
+                          t('spotify_guide_step_2'),
+                          t('spotify_guide_step_3'),
+                          t('spotify_guide_step_4'),
+                          t('spotify_guide_step_5'),
+                          t('spotify_guide_security')
+                        ].join('\n');
+                        navigator.clipboard.writeText(guideText).then(() => {
+                          setSaveMessage(t('spotify_guide_copied'));
+                          setTimeout(() => setSaveMessage(''), 5000);
+                        });
+                      }}
+                      className="rounded-md px-2 py-0.5 text-xs font-medium bg-blue-600 text-white hover:bg-blue-500"
+                    >
+                      {t('spotify_guide_copy')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowGuide(false)}
+                      className="rounded-md px-2 py-0.5 text-xs font-medium bg-slate-700 text-slate-300 hover:bg-slate-600"
+                    >
+                      {t('spotify_guide_close')}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+            </Fragment>
         )}
       </div>
 

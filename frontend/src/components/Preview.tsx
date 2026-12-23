@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useI18n } from '../i18n/I18nProvider'
 import type { Preview } from '../api'
 
@@ -80,10 +81,14 @@ export function predictFilename(title: string | null | undefined, clean: boolean
 
 export function Preview({ preview, analyzing, error, onAlternativeSelect, selectedVideoId, initialPreview, cleanTitle = true }: Props) {
   const { t } = useI18n()
+  const [copyToast, setCopyToast] = useState<{ message: string; visible: boolean }>({ message: '', visible: false })
 
   const isSpotify = preview?.is_spotify
   const main = initialPreview ?? preview
   const alternatives = preview?.youtube_alternatives ?? []
+
+  // Track if the guide should be shown
+  const [showGuide, setShowGuide] = useState(false)
 
   // "Main match" is the recommended YouTube hit; alternatives override it.
   const isMainActive = main?.video_id ? selectedVideoId === main.video_id || !selectedVideoId : false
@@ -256,11 +261,73 @@ export function Preview({ preview, analyzing, error, onAlternativeSelect, select
               <span className="font-mono text-slate-400">{predictFilename(activeTitle, true)}</span>
             </p>
           )}
+
+          {/* Spotify guide link when playlist error occurs */}
+          {isSpotify && error && error.includes('spotify') && (
+            <div className="mt-3 border border-slate-700 rounded-lg">
+              <button
+                type="button"
+                onClick={() => setShowGuide(!showGuide)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    setShowGuide(!showGuide)
+                  }
+                }}
+                className="w-full flex items-center justify-between px-4 py-2 text-left text-xs font-medium text-slate-300 transition hover:bg-slate-800/50"
+              >
+                <span>{t('spotify_guide_open')}</span>
+                <span className="text-[10px]">{showGuide ? '▲' : '▼'}</span>
+              </button>
+              {showGuide && (
+                <div className="px-4 py-3 text-xs text-slate-300 space-y-2">
+                  <p>{t('spotify_guide_step_1')}</p>
+                  <p>{t('spotify_guide_step_2')}</p>
+                  <p>{t('spotify_guide_step_3')}</p>
+                  <p>{t('spotify_guide_step_4')}</p>
+                  <p>{t('spotify_guide_step_5')}</p>
+                  <p className="mt-2 text-slate-500">{t('spotify_guide_security')}</p>
+                  <div className="mt-2 flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(`
+${t('spotify_guide_title')}
+${t('spotify_guide_step_1')}
+${t('spotify_guide_step_2')}
+${t('spotify_guide_step_3')}
+${t('spotify_guide_step_4')}
+${t('spotify_guide_step_5')}
+${t('spotify_guide_security')}`).then(() => {
+                          setCopyToast({ message: t('spotify_guide_copied'), visible: true });
+                        });
+                      }}
+                      className="rounded-md px-2 py-0.5 text-xs font-medium bg-blue-600 text-white hover:bg-blue-500"
+                    >
+                      {t('spotify_guide_copy')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowGuide(false)}
+                      className="rounded-md px-2 py-0.5 text-xs font-medium bg-slate-700 text-slate-300 hover:bg-slate-600"
+                    >
+                      {t('spotify_guide_close')}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </>
       )}
 
       {!analyzing && !error && !preview && (
         <p className="text-sm text-slate-500">{t('queue_empty')}</p>
+      )}
+
+      {/* Copy feedback toast */}
+      {copyToast.visible && (
+        <p className="mt-1 text-xs text-slate-400">{copyToast.message}</p>
       )}
     </section>
   )

@@ -169,6 +169,18 @@ const it: Dict = {
   spotify_playlist: "Playlist Spotify",
   spotify_main_recommended: "Match #1 (Consigliato)",
   spotify_restore_main: "Ripristina Match #1",
+  spotify_guide_title: "Come ottenere il cookie Spotify (sp_dc)",
+  spotify_guide_toggle: "Come ottenere il cookie (sp_dc)",
+  spotify_guide_step_1: "Apri open.spotify.com nel tuo browser ed effettua l'accesso con il tuo account Spotify.",
+  spotify_guide_step_2: "Premi F12 (oppure tasto destro sulla pagina → \"Ispeziona\") per aprire gli Strumenti per sviluppatori.",
+  spotify_guide_step_3: "Vai alla scheda Application (Chrome/Edge) o Storage (Firefox) → Cookies → https://open.spotify.com.",
+  spotify_guide_step_4: "Trova il cookie \"sp_dc\", seleziona il suo contenuto e copialo: incolla SOLO il valore (non il nome) nel campo \"Spotify session cookie\" qui sopra.",
+  spotify_guide_step_5: "Clicca \"Salva impostazioni\" e riavvia l'app (oppure riprova ad analizzare la playlist).",
+  spotify_guide_security: "⚠️ Non condividere mai il valore di sp_dc con nessuno: equivale all'accesso alla tua sessione Spotify. Il cookie può scadere: se le playlist smettono di funzionare, ripeti la procedura per ottenerne uno nuovo.",
+  spotify_guide_copy: "Copia guida",
+  spotify_guide_copied: "Guida copiata negli appunti.",
+  spotify_guide_close: "Chiudi guida",
+  spotify_guide_open: "Apri guida cookie",
   predicted_filename: "Nome file previsto:",
 };
 

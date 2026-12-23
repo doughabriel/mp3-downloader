@@ -194,7 +194,7 @@ export function PlaylistJobPanel({ jobId, playlistTitle, onToast, onComplete }: 
             <button
               type="button"
               onClick={doRetry}
-              disabled={retrying}
+              disabled={retrying || jobState === 'running'}
               className="ml-auto rounded-md bg-amber-600 px-2.5 py-0.5 font-semibold text-white transition hover:bg-amber-500 disabled:opacity-50"
             >
               {retrying ? '…' : t('retry_errors')}

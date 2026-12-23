@@ -495,6 +495,8 @@ class PlaylistJob:
         self.result: dict[str, Any] | None = None
         self.error: dict[str, str] | None = None
         self._tracks_lock = threading.Lock()
+        self.retry_count: int = 0  # how many times retry was attempted
+        self._retrying: bool = False  # transient lock for a single retry call
 
     # -- events ------------------------------------------------------------
     def set_state(self, state: str) -> None:
@@ -1311,11 +1313,12 @@ class MediaEngine:
         if not failed:
             return 0
         pjob.error = None
+        pjob.retry_count += 1
         # Marker so a resubscribed SSE stream (which replays history, old
         # terminal events included) can tell the new retry apart.
         pjob.stream.push({"type": "retry_start"})
         pjob.set_state("running")
-        log.info("playlist job %s retrying %d failed tracks", pjob.job_id, len(failed))
+        log.info("playlist job %s retrying %d failed tracks (retry #%d)", pjob.job_id, len(failed), pjob.retry_count)
         return len(failed)
 
     async def retry_failed_tracks(self, pjob: PlaylistJob) -> int:
@@ -1323,30 +1326,41 @@ class MediaEngine:
         re-queued; the job reopens to ``running`` and re-finishes when done.
         The job state and track states are already updated by requeue_failed_tracks
         (called by the endpoint), so this task only runs the conversion."""
-        settings = self.settings
-        concurrency = max(1, min(4, settings.max_concurrent_downloads))
-        work_dir = settings.temp_dir / f"pl_{pjob.job_id}"
-        work_dir.mkdir(parents=True, exist_ok=True)
-        semaphore = asyncio.Semaphore(concurrency)
-
-        with pjob._tracks_lock:
-            pending = [t for t in pjob.tracks.values() if t.state == "pending"]
-        if not pending:
+        # shortcut: idempotenza — evitiamo che due retry si sovrappongano sullo
+        # stesso job; l'endpoint chiama solo se il job è fermo, ma il lock è
+        # difensiva se l'endpoint viene richiamato due volte in rapida
+        # successione o se un task in background lo invoca prima che il
+        # precedente finisca.
+        if pjob._retrying:
             return 0
+        pjob._retrying = True
+        try:
+            settings = self.settings
+            concurrency = max(1, min(4, settings.max_concurrent_downloads))
+            work_dir = settings.temp_dir / f"pl_{pjob.job_id}"
+            work_dir.mkdir(parents=True, exist_ok=True)
+            semaphore = asyncio.Semaphore(concurrency)
 
-        async def run_one(track: Track) -> None:
-            async with semaphore:
-                await self._convert_track(pjob, track, work_dir)
+            with pjob._tracks_lock:
+                pending = [t for t in pjob.tracks.values() if t.state == "pending"]
+            if not pending:
+                return 0
 
-        await asyncio.gather(*(run_one(t) for t in pending))
+            async def run_one(track: Track) -> None:
+                async with semaphore:
+                    await self._convert_track(pjob, track, work_dir)
 
-        summary = pjob.summary()
-        if summary["failed"] == summary["total"] and summary["total"] > 0:
-            pjob.finish_error("all_failed", "Tutte le tracce sono fallite.")
-        else:
-            pjob.finish_done()
-        log.info("playlist job %s retry finished: %s", pjob.job_id, summary)
-        return len(pending)
+            await asyncio.gather(*(run_one(t) for t in pending))
+
+            summary = pjob.summary()
+            if summary["failed"] == summary["total"] and summary["total"] > 0:
+                pjob.finish_error("all_failed", "Tutte le tracce sono fallite.")
+            else:
+                pjob.finish_done()
+            log.info("playlist job %s retry finished: %s", pjob.job_id, summary)
+            return len(pending)
+        finally:
+            pjob._retrying = False
 
     async def run_playlist(self, pjob: PlaylistJob) -> None:
         """Run all selected tracks with bounded concurrency.

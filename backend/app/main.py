@@ -345,6 +345,7 @@ def job_status(job_id: str) -> dict:
     if isinstance(job, PlaylistJob):
         body["tracks"] = [t.payload() for t in sorted(job.tracks.values(), key=lambda t: t.index)]
         body["summary"] = job.summary()
+        body["retry_count"] = job.retry_count
     return body
 
 

@@ -86,3 +86,32 @@ def test_normalize_single_video_url_strips_radio_params():
     assert normalize_single_video_url("https://www.youtube.com/playlist?list=PLabcDEF") == (
         "https://www.youtube.com/playlist?list=PLabcDEF"
     )
+
+
+def test_spotify_url_validation():
+    from app.validate import validate_and_parse
+
+    # Spotify track URL
+    p = validate_and_parse("https://open.spotify.com/track/6rqhFgbbKwnb9MLmUQDhG6")
+    assert p is not None
+    assert p.is_spotify
+    assert p.spotify_type == "track"
+    assert p.video_id == "6rqhFgbbKwnb9MLmUQDhG6"
+    assert not p.is_playlist
+
+    # Spotify playlist URL with query params (the issue case)
+    p = validate_and_parse("https://open.spotify.com/playlist/36bzflyK94vil20dTCBc8Q?si=7c116a1f76e94eb5")
+    assert p is not None
+    assert p.is_spotify
+    assert p.spotify_type == "playlist"
+    assert p.playlist_id == "36bzflyK94vil20dTCBc8Q"
+    assert p.is_playlist
+    assert p.video_id is None
+
+    # Spotify album URL
+    p = validate_and_parse("https://open.spotify.com/album/41MnTivkw63uKIn7B0ewuk")
+    assert p is not None
+    assert p.is_spotify
+    assert p.spotify_type == "track"
+    assert p.video_id == "41MnTivkw63uKIn7B0ewuk"
+    assert not p.is_playlist

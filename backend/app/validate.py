@@ -228,16 +228,16 @@ def validate_and_parse(url: str) -> ValidatedUrl | None:
 
         # Track URL: open.spotify.com/track/<id>
         track_parts = path.split("/")
-        if len(track_parts) >= 3 and track_parts[1] == "track":
+        if len(track_parts) >= 2 and track_parts[1] == "track":
             spotify_type = "track"
             video_id = track_parts[2]
         # Playlist URL: open.spotify.com/playlist/<id>
-        elif len(track_parts) >= 3 and track_parts[1] == "playlist":
+        elif len(track_parts) >= 2 and track_parts[1] == "playlist":
             spotify_type = "playlist"
             playlist_id = track_parts[2]
 
         # Album URL: open.spotify.com/album/<id> — treat as single track for now
-        elif len(track_parts) >= 3 and track_parts[1] == "album":
+        elif len(track_parts) >= 2 and track_parts[1] == "album":
             spotify_type = "track"
             video_id = track_parts[2]
 
@@ -248,7 +248,7 @@ def validate_and_parse(url: str) -> ValidatedUrl | None:
             raw=url,
             video_id=video_id,
             playlist_id=playlist_id,
-            is_playlist=False,
+            is_playlist=bool(playlist_id),
             is_short=False,
             is_radio=False,
             is_spotify=True,

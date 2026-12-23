@@ -201,6 +201,9 @@ def _scrape_spotify_track_page(url: str) -> tuple[str, str] | None:
 def _extract_spotify_playlist_info(url: str) -> dict | None:
     """Extract Spotify playlist info via lightweight scraping.
 
+    Spotify playlist track extraction is not publicly available without authentication.
+    Instead of returning fake YouTube matches, we return a clear error to the caller.
+
     Returns dict with playlist_title, or None if extraction fails.
     """
     try:
@@ -211,13 +214,13 @@ def _extract_spotify_playlist_info(url: str) -> dict | None:
             return None
 
         playlist_id = path_parts[2]
-        # Search by a readable term (ID alone is opaque and unsearchable).
-        search_term = f"spotify playlist {playlist_id}"
-        return {
-            "type": "playlist",
-            "spotify_id": playlist_id,
-            "search_query": f"ytsearch20:{search_term}",
-        }
+        # Spotify playlist track extraction is not publicly available without authentication
+        # The public Spotify API requires OAuth, and the web player endpoints are blocked for automated requests
+        # We cannot extract the actual track list from Spotify playlists
+        # Instead of returning fake YouTube matches, we raise an error
+
+        log.warning("Spotify playlist %s cannot be processed: track extraction not available without authentication", playlist_id)
+        raise MediaError(ErrorCode.UNAVAILABLE, "Spotify playlist track extraction not available. Please provide a YouTube playlist link or use local mode with cookies.")
     except Exception:
         return None
 

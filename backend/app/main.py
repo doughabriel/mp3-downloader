@@ -313,16 +313,22 @@ async def job_events(job_id: str, request: Request) -> EventSourceResponse:
 
     async def event_gen():
         stream = job.stream
-        seen = 0
-        for ev in stream.snapshot():
-            if ev.index >= seen:
-                yield {"id": str(ev.index + 1), "event": ev.payload.get("type", "message"), "data": json.dumps(ev.payload)}
-            seen = ev.index + 1
+        snap = stream.snapshot()
+        # Truncated replay: a retried playlist job's history also contains the
+        # terminal events of *previous* cycles; a resubscribing client that saw
+        # them would finish the panel early, mid-retry. The replay therefore
+        # starts at the LAST retry marker (inclusive — it is the gate the
+        # client re-arms on), so the client sees only the current cycle and
+        # never stale terminals. Jobs without retries replay the full history.
+        start = next((ev.index for ev in reversed(snap) if ev.payload.get("type") == "retry_start"), 0)
+        for ev in snap[start:]:
+            yield {"id": str(ev.index + 1), "event": ev.payload.get("type", "message"), "data": json.dumps(ev.payload)}
+        seen = len(snap)
         while True:
             events = stream.snapshot()
             for ev in events[seen:]:
                 yield {"id": str(ev.index + 1), "event": ev.payload.get("type", "message"), "data": json.dumps(ev.payload)}
-            seen = events[-1].index + 1 if events else seen
+            seen = len(events)
             if job.is_terminal():
                 return
             if await request.is_disconnected():

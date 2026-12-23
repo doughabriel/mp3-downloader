@@ -54,7 +54,6 @@ export function PlaylistJobPanel({ jobId, playlistTitle, onToast, onComplete }: 
     es.addEventListener('retry_start', () => {
       gatePassed = true
       setJobState('running')
-      console.log('PlaylistJobPanel: retry_start received, gatePassed=true')
     })
     es.addEventListener('state', (ev) => {
       const { state } = JSON.parse((ev as MessageEvent).data) as { state: string }

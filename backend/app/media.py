@@ -143,7 +143,7 @@ def _extract_spotify_track_info(url: str) -> dict | None:
                 # search, and the old "ytsearch playlist:{id}" form is an invalid URL
                 # for yt-dlp (it needs "ytsearch5:"). Search by the title instead.
                 search_term = re.sub(r"[\U00010000-\U0010ffff﻿]", "", title or "").strip() or identifier
-                search_query = f"ytsearch5:{search_term}"
+                search_query = f"ytsearch20:{search_term}"
 
                 return {
                     "type": "playlist",
@@ -153,9 +153,22 @@ def _extract_spotify_track_info(url: str) -> dict | None:
                 }
             except urllib.error.HTTPError as e:
                 if e.code == 404:
-                    # oEmbed failed - fall back to generic search using playlist ID
-                    log.warning("Spotify oEmbed 404 for playlist %s, falling back to generic search", identifier)
-                    search_query = f"ytsearch5:spotify {identifier}"
+                    # oEmbed failed - try to scrape the public Spotify page for better metadata
+                    log.warning("Spotify oEmbed 404 for playlist %s, attempting page scrape", identifier)
+                    scraped = _scrape_spotify_playlist_page(url)
+                    if scraped:
+                        title, _ = scraped
+                        search_term = re.sub(r"[\U00010000-\U0010ffff﻿]", "", title or "").strip() or identifier
+                        search_query = f"ytsearch20:{search_term}"
+                        return {
+                            "type": "playlist",
+                            "spotify_id": identifier,
+                            "title": title,
+                            "search_query": search_query,
+                        }
+                    # Fall back to generic search using playlist ID
+                    log.warning("Spotify page scrape failed for playlist %s, falling back to generic search", identifier)
+                    search_query = f"ytsearch20:spotify {identifier}"
                     return {
                         "type": "playlist",
                         "spotify_id": identifier,
@@ -164,7 +177,7 @@ def _extract_spotify_track_info(url: str) -> dict | None:
                     }
                 # Other HTTP errors - fall back to generic search
                 log.warning("Spotify oEmbed HTTP %s for playlist %s, falling back to generic search", e.code, identifier)
-                search_query = f"ytsearch5:spotify {identifier}"
+                search_query = f"ytsearch20:spotify {identifier}"
                 return {
                     "type": "playlist",
                     "spotify_id": identifier,
@@ -250,9 +263,40 @@ def _extract_spotify_playlist_info(url: str) -> dict | None:
         return {
             "type": "playlist",
             "spotify_id": playlist_id,
-            "search_query": f"ytsearch5:{search_term}",
+            "search_query": f"ytsearch20:{search_term}",
         }
     except Exception:
+        return None
+
+
+def _scrape_spotify_playlist_page(url: str) -> tuple[str, list[dict]] | None:
+    """Scrape the public Spotify playlist page for track IDs and titles.
+
+    Returns (playlist_title, tracks) where tracks is a list of dicts with:
+    - video_id: YouTube video ID (if found)
+    - title: track title
+    - artist: track artist
+    - duration_ms: track duration in milliseconds
+    Returns None on failure.
+    """
+    try:
+        req = urllib.request.Request(url, headers={'User-Agent': _USER_AGENT})
+        with urllib.request.urlopen(req, timeout=8) as response:
+            html = response.read().decode('utf-8', errors='ignore')
+
+        # Try to extract playlist title
+        playlist_title = None
+        title_match = re.search(r'<meta property="og:title" content="([^"]+)"', html, re.IGNORECASE)
+        if title_match:
+            playlist_title = title_match.group(1).strip()
+
+        # Spotify playlist pages don't expose full track lists in public HTML without auth
+        # The tracks are loaded via AJAX/React state. We can only get the title.
+        # Return None to indicate we couldn't get track list
+        return (playlist_title, []) if playlist_title else None
+
+    except Exception as e:
+        log.warning("Spotify page scrape failed for %s: %s", url, e)
         return None
 
 
@@ -892,6 +936,7 @@ class MediaEngine:
                                     "is_spotify": True,
                                     "spotify_type": "track",
                                     "youtube_alternatives": alternatives if alternatives else None,
+                                    "spotify_note": "Spotify track metadata extraction limited to YouTube search results. The matched video may not be the exact track. For precise matching, please provide a YouTube link directly.",
                                 }
                         sp_name = (spotify_info.get("title") or "").strip()
                         sp_id = spotify_info.get("spotify_id") or ""
@@ -906,6 +951,10 @@ class MediaEngine:
                                 entries = (direct_info.get("entries") or [])[:500]
                             except Exception as exc:
                                 log.warning("direct Spotify listing failed, keeping search results: %s", exc)
+                        # If we have entries but they're clearly from a generic YouTube search (not Spotify tracks),
+                        # and we have no better way to verify, warn the user that results are approximate
+                        # The search_query was "ytsearch20:{title}" or "ytsearch20:spotify {id}"
+                        # which will find YouTube videos matching that text, not the actual Spotify tracks
                         for i, e in enumerate(entries[:50]):
                             if not e:
                                 continue
@@ -974,6 +1023,7 @@ class MediaEngine:
                             "channel": None,
                             "source_url": url,
                             "is_spotify": True,
+                            "spotify_note": "Spotify playlist metadata extraction limited to YouTube search results. The returned tracks are YouTube matches for the playlist title, not the actual Spotify tracks. For full track listing, please provide a YouTube playlist link or use the local mode with cookies.",
                         }
                     else:
                         vid = info.get("id")

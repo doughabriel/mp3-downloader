@@ -129,6 +129,11 @@ export default function App() {
               new Set(res.preview.playlist_items.map((it) => it.index)),
             )
           }
+          // If Spotify playlist requires manual input, show the manual input area
+          if (res.preview.kind === 'playlist' && res.preview.manual_input_required) {
+            setPlaylistJobs([]) // Clear any existing playlist jobs
+            setPreviewError(null) // Clear any error messages
+          }
         } else {
           setPreviewError(formatError('it', res.error_code, res.error_message))
         }

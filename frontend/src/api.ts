@@ -41,6 +41,7 @@ export interface Preview {
   source_url?: string | null
   youtube_alternatives?: YoutubeAlternative[] | null
   spotify_metadata?: string | null
+  manual_input_required?: boolean
   // Playlist-only fields
   playlist_title?: string | null
   playlist_count?: number | null

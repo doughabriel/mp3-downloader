@@ -72,7 +72,10 @@ class SettingsStore:
 
     def load(self) -> DesktopSettings:
         try:
-            raw = json.loads(self._path.read_text(encoding="utf-8"))
+            # utf-8-sig: a leading BOM (added by Notepad or any editor that
+            # saves "UTF-8 with BOM") must not make json.loads fail, which
+            # would silently drop the persisted cookie/dir on the next start.
+            raw = json.loads(self._path.read_text(encoding="utf-8-sig"))
             return DesktopSettings(
                 download_dir=raw.get("download_dir", ""),
                 cookies_from_browser=raw.get("cookies_from_browser", ""),

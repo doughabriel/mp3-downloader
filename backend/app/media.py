@@ -862,7 +862,7 @@ class MediaEngine:
 
                         # Try to extract real Spotify tracks using authentication/cookies
                         real_tracks = None
-                        if sp_id and self.cookies.enabled:
+                        if sp_id and bool(self.settings.spotify_sp_dc):
                             real_tracks = self._extract_spotify_playlist_tracks(sp_id)
 
                         if real_tracks:
@@ -990,7 +990,7 @@ class MediaEngine:
 
                             # Try to extract real Spotify tracks using authentication/cookies
                             real_tracks = None
-                            if sp_id and self.cookies.enabled:
+                            if sp_id and bool(self.settings.spotify_sp_dc):
                                 real_tracks = self._extract_spotify_playlist_tracks(sp_id)
 
                             if real_tracks:
@@ -1065,7 +1065,7 @@ class MediaEngine:
 
                         # Try to extract real Spotify tracks using authentication/cookies
                         real_tracks = None
-                        if sp_id and self.cookies.enabled:
+                        if sp_id and bool(self.settings.spotify_sp_dc):
                             real_tracks = self._extract_spotify_playlist_tracks(sp_id)
 
                         if real_tracks:

@@ -27,9 +27,23 @@ interface DesktopSettings {
   spotify_sp_dc: string
 }
 
+// Fallback so the panel stays interactive even when the backend is slow or
+// unreachable at startup: inputs work, and Save surfaces the network error.
+const DEFAULT_SETTINGS: DesktopSettings = {
+  download_dir: '',
+  default_bitrate: '192',
+  default_download_dir: '',
+  store_path: '',
+  cookies_from_browser: '',
+  cookies_file: '',
+  cookies_enabled: true,
+  spotify_sp_dc: '',
+}
+
 export function SettingsPanel() {
   const { t } = useI18n()
-  const [settings, setSettings] = useState<DesktopSettings | null>(null)
+  const [settings, setSettings] = useState<DesktopSettings>(DEFAULT_SETTINGS)
+  const [backendOffline, setBackendOffline] = useState(false)
   const [dirty, setDirty] = useState(false)
   const [saved, setSaved] = useState(false)
   const [selectedFolder, setSelectedFolder] = useState<string>('')
@@ -44,19 +58,24 @@ export function SettingsPanel() {
         const res = await fetch(`${getApiBase()}/api/desktop/settings`)
         if (res.ok) {
           const data = await res.json()
-          setSettings(data)
+          setSettings({ ...DEFAULT_SETTINGS, ...data })
           // Use saved download_dir, or fall back to default_download_dir
           setSelectedFolder(data.download_dir || data.default_download_dir || '')
+          setBackendOffline(false)
+        } else {
+          setBackendOffline(true)
         }
       } catch {
-        // Keep defaults
+        // Backend still starting up or unreachable: keep the defaults so the
+        // panel stays interactive; Save will surface the error.
+        setBackendOffline(true)
       }
     }
     loadSettings()
   }, [])
 
   const patch = (p: Partial<DesktopSettings>) => {
-    setSettings((s) => (s ? { ...s, ...p } : s))
+    setSettings((s) => ({ ...s, ...p }))
     setDirty(true)
     setSaved(false)
     setSaveMessage('')
@@ -64,7 +83,6 @@ export function SettingsPanel() {
   }
 
   const save = async () => {
-    if (!settings) return
     const res = await fetch(`${getApiBase()}/api/desktop/settings`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -84,7 +102,8 @@ export function SettingsPanel() {
       return
     }
     // Update local state with the server's response
-    setSettings((s) => (s ? { ...s, ...(data ?? {}) } : s))
+    setSettings((s) => ({ ...s, ...(data ?? {}) }))
+    setBackendOffline(false)
     if (data?.download_dir) {
       setSelectedFolder(data.download_dir)
     }
@@ -267,6 +286,13 @@ export function SettingsPanel() {
           )}
         </div>
       </div>
+
+      {/* Backend status warning — clear feedback instead of inert fields */}
+      {backendOffline && (
+        <div className="mb-3 p-2 rounded-md bg-amber-900/30 border border-amber-700 text-amber-300 text-xs">
+          {t('settings_backend_offline')}
+        </div>
+      )}
 
       {/* Save confirmation message */}
       {saveMessage && (

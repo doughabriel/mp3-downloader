@@ -120,6 +120,7 @@ const it: Dict = {
   settings_writable: "Cartella scrivibile",
   settings_not_writable: "Cartella non scrivibile",
   settings_default_dir: "Cartella predefinita: {dir}",
+  settings_backend_offline: "Backend locale non raggiungibile: le impostazioni non verranno salvate finché l'app non sarà pronta (il pannello resta utilizzabile).",
   err_admin_not_configured: "Area Admin non configurata (mancante ADMIN_PIN o modalità web).",
   // error messages (keyed by backend error_code)
   err_invalid_url: "Link non valido: usa un link YouTube (youtube.com, youtu.be) di un video o una playlist.",
@@ -295,6 +296,7 @@ const en: Dict = {
   settings_saved_with_path: "Settings saved: {path}",
   settings_writable: "Folder is writable",
   settings_not_writable: "Folder is not writable",
+  settings_backend_offline: "Local backend unreachable: settings will not be saved until the app is ready (the panel stays usable).",
   err_admin_not_configured: "Admin area not configured (missing ADMIN_PIN or web mode).",
   err_invalid_url: "Invalid link: use a YouTube link (youtube.com, youtu.be) for a video or a playlist.",
   err_too_long: "This video exceeds the maximum allowed duration.",

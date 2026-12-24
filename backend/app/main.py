@@ -104,19 +104,32 @@ log.info(
     "abilitato (PIN configurato)" if admin.is_configured() else "non configurato/disabilitato",
 )
 
+def apply_desktop_startup_cookies(settings_obj: Settings, engine_obj: MediaEngine) -> None:
+    """Apply the persisted desktop cookie configuration on startup.
+
+    In private modes the desktop settings panel wins over .env. A no-op
+    keeps the .env values when the panel configured nothing; in particular
+    a persisted ``spotify_sp_dc`` alone must trigger the refresh, or the
+    cookie would only work in the session where it was saved, never after
+    a restart (the bundled runtime ships no .env).
+    """
+    s = desktop_store.load()
+    if (s.cookies_from_browser or s.cookies_file
+            or not s.cookies_enabled or s.spotify_sp_dc):
+        engine_obj.refresh_cookies(
+            s.cookies_from_browser or None,
+            s.cookies_file or None,
+            enabled=s.cookies_enabled,
+        )
+        log.info(
+            "desktop settings applied on startup: %s | sp_dc=%s",
+            engine_obj.cookies.summary, "set" if s.spotify_sp_dc else "none",
+        )
+
+
 # Cookies configured through the desktop settings panel must be active in
 # private modes without a restart: apply the persisted values on startup.
-_startup_s = desktop_store.load()
-if _startup_s.cookies_from_browser or _startup_s.cookies_file or not _startup_s.cookies_enabled:
-    engine.refresh_cookies(
-        _startup_s.cookies_from_browser or None,
-        _startup_s.cookies_file or None,
-        enabled=_startup_s.cookies_enabled,
-    )
-    log.info(
-        "cookies from desktop settings applied on startup: %s",
-        engine.cookies.summary,
-    )
+apply_desktop_startup_cookies(settings, engine)
 
 # Purge temp directory on startup — remove any leftover files from previous sessions.
 _removed = engine.reap_temp_files()

@@ -60,17 +60,22 @@ def test_analyze_spotify_playlist_empty_search_query(engine):
                     assert "is not a valid URL" not in str(e)
 
 def test_analyze_spotify_playlist_no_cookies_unavailable_no_ytdlp(engine):
-    """Regression: a Spotify playlist URL without cookies must raise a clean
-    UNAVAILABLE and never reach yt-dlp (no ''/' ' URLs, no fake YouTube matches)."""
+    """Regression: a Spotify playlist URL without cookies must return
+    manual_input_required: True instead of raising an exception, allowing
+    user to paste tracks manually (no fake YouTube matches)."""
     import asyncio
     engine.cookies.enabled = False
     with patch.object(engine, '_extract_spotify_playlist_tracks', return_value=(None, False)), \
          patch.object(engine, '_extract_spotify_playlist_tracks_public', return_value=None), \
          patch.object(engine, '_run_extract', side_effect=AssertionError("yt-dlp must not be called for a cookie-less Spotify playlist")):
-        with pytest.raises(MediaError) as exc_info:
-            asyncio.run(engine.analyze("https://open.spotify.com/playlist/36bzflyK94vil20dTCBc8Q"))
-    assert exc_info.value.code == ErrorCode.UNAVAILABLE
-    assert "not a valid URL" not in str(exc_info.value)
+        # This should return a result with manual_input_required: True, not raise
+        result = asyncio.run(engine.analyze("https://open.spotify.com/playlist/36bzflyK94vil20dTCBc8Q"))
+
+    assert result["kind"] == "playlist"
+    assert result["manual_input_required"] is True
+    assert result["playlist_count"] == 0
+    assert result["playlist_items"] == []
+    assert "Spotify session cookie" in result["spotify_note"]
 
 def test_analyze_spotify_track_blank_search_query_unavailable(engine):
     """Regression: a blank/whitespace search_query must become a clean
@@ -82,3 +87,34 @@ def test_analyze_spotify_track_blank_search_query_unavailable(engine):
         with pytest.raises(MediaError) as exc_info:
             asyncio.run(engine.analyze("https://open.spotify.com/track/abc123"))
     assert exc_info.value.code == ErrorCode.UNAVAILABLE
+
+
+def test_analyze_spotify_playlist_manual_input_required_on_blocked(engine):
+    """Regression: Spotify playlist blocked (WAF 403/404 or no cookies) must return
+    manual_input_required: True instead of raising an exception, allowing user
+    to paste tracks manually."""
+    import asyncio
+
+    with patch('app.validate.validate_and_parse') as mock_validate:
+        mock_url = MagicMock()
+        mock_url.is_spotify = True
+        mock_url.spotify_type = "playlist"
+        mock_url.playlist_id = "test_playlist_id"
+        mock_validate.return_value = mock_url
+
+        with patch('app.media._extract_spotify_playlist_info') as mock_info:
+            mock_info.return_value = {"type": "playlist", "spotify_id": "test_playlist_id", "title": "Test Playlist"}
+
+            # Simulate no cookies and public extraction failing (WAF blocked)
+            engine.cookies.enabled = False
+            with patch.object(engine, '_extract_spotify_playlist_tracks', return_value=(None, False)), \
+                 patch.object(engine, '_extract_spotify_playlist_tracks_public', return_value=None):
+
+                # This should return a result with manual_input_required: True, not raise
+                result = asyncio.run(engine.analyze("https://open.spotify.com/playlist/test_playlist_id"))
+
+                assert result["kind"] == "playlist"
+                assert result["manual_input_required"] is True
+                assert result["playlist_count"] == 0
+                assert result["playlist_items"] == []
+                assert "Spotify session cookie" in result["spotify_note"]

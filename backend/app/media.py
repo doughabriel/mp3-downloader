@@ -855,11 +855,12 @@ class MediaEngine:
             parsed = validate_and_parse(url)
             if parsed and parsed.is_spotify:
                 if parsed.spotify_type == "playlist":
+                    # Get sp_id early so it's available in all code paths
+                    sp_id = parsed.playlist_id
                     spotify_info = _extract_spotify_playlist_info(url)
                     # For playlists, we don't do YouTube search - go straight to extraction
                     if spotify_info:
                         sp_name = (spotify_info.get("title") or "").strip()
-                        sp_id = spotify_info.get("spotify_id") or ""
                         playlist_name = sp_name or (f"Spotify playlist {sp_id}" if sp_id else "Spotify playlist")
 
                         # Try to extract real Spotify tracks using authentication/cookies
@@ -929,28 +930,23 @@ class MediaEngine:
                                     "spotify_tracks_extracted": len(items),
                                 }
                             else:
-                                # Distinguish the three cases for UI
-                                if not sp_id:
-                                    raise MediaError(
-                                        ErrorCode.INVALID_URL,
-                                        "Invalid Spotify playlist URL."
-                                    )
-                                elif not bool(self.settings.spotify_sp_dc):
-                                    raise MediaError(
-                                        ErrorCode.UNAVAILABLE,
-                                        "Spotify session cookie (sp_dc) not configured. Please add your Spotify session cookie (sp_dc) in Settings to access playlist tracks."
-                                    )
-                                elif waf_blocked:
-                                    raise MediaError(
-                                        ErrorCode.SPOTIFY_WAF_BLOCK,
-                                        "Spotify session cookie (sp_dc) blocked by Spotify security. Please try again later or check if your cookie is valid. Your sp_dc is stored locally and not sent to any server."
-                                    )
-                                else:
-                                    # Final fallback: clear error instead of fake YouTube matches
-                                    raise MediaError(
-                                        ErrorCode.UNAVAILABLE,
-                                        "Spotify playlist track extraction not available without authentication. Please provide a YouTube playlist link or add your Spotify session cookie (sp_dc) in Settings."
-                                    )
+                                # Final fallback: return empty items with a special note so frontend can show manual input
+                                return {
+                                    "kind": "playlist",
+                                    "playlist_id": sp_id,
+                                    "playlist_title": playlist_name,
+                                    "title": playlist_name,
+                                    "playlist_count": 0,
+                                    "playlist_items": [],
+                                    "thumbnail_url": None,
+                                    "channel": None,
+                                    "source_url": url,
+                                    "is_spotify": True,
+                                    "spotify_note": "Spotify session cookie (sp_dc) not configured or blocked by Spotify security. Please add your Spotify session cookie (sp_dc) in Settings or paste tracks manually.",
+                                    "spotify_tracks_found": 0,
+                                    "spotify_tracks_extracted": 0,
+                                    "manual_input_required": True,  # Signal frontend to show manual track input
+                                }
                 else:
                     spotify_info = _extract_spotify_track_info(url)
                     if spotify_info:
@@ -1163,28 +1159,23 @@ class MediaEngine:
                                     "spotify_tracks_extracted": len(items),
                                 }
                             else:
-                                # Distinguish the three cases for UI
-                                if not sp_id:
-                                    raise MediaError(
-                                        ErrorCode.INVALID_URL,
-                                        "Invalid Spotify playlist URL."
-                                    )
-                                elif not bool(self.settings.spotify_sp_dc):
-                                    raise MediaError(
-                                        ErrorCode.UNAVAILABLE,
-                                        "Spotify session cookie (sp_dc) not configured. Please add your Spotify session cookie (sp_dc) in Settings to access playlist tracks."
-                                    )
-                                elif waf_blocked:
-                                    raise MediaError(
-                                        ErrorCode.SPOTIFY_WAF_BLOCK,
-                                        "Spotify session cookie (sp_dc) blocked by Spotify security. Please try again later or check if your cookie is valid. Your sp_dc is stored locally and not sent to any server."
-                                    )
-                                else:
-                                    # Final fallback: clear error instead of fake YouTube matches
-                                    raise MediaError(
-                                        ErrorCode.UNAVAILABLE,
-                                        "Spotify playlist track extraction not available without authentication. Please provide a YouTube playlist link or add your Spotify session cookie (sp_dc) in Settings."
-                                    )
+                                # Final fallback: return empty items with a special note so frontend can show manual input
+                                return {
+                                    "kind": "playlist",
+                                    "playlist_id": sp_id,
+                                    "playlist_title": playlist_name,
+                                    "title": playlist_name,
+                                    "playlist_count": 0,
+                                    "playlist_items": [],
+                                    "thumbnail_url": None,
+                                    "channel": None,
+                                    "source_url": url,
+                                    "is_spotify": True,
+                                    "spotify_note": "Spotify session cookie (sp_dc) not configured or blocked by Spotify security. Please add your Spotify session cookie (sp_dc) in Settings or paste tracks manually.",
+                                    "spotify_tracks_found": 0,
+                                    "spotify_tracks_extracted": 0,
+                                    "manual_input_required": True,  # Signal frontend to show manual track input
+                                }
                     else:
                         vid = info.get("id")
                         duration = info.get("duration")

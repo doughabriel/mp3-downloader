@@ -4,6 +4,7 @@ Stores user preferences that must survive restarts of the desktop app:
 
 * ``download_dir``   — where MP3s are saved on the user's machine
 * ``cookies_from_browser`` / ``cookies_file`` — optional auth sources
+* ``spotify_sp_dc`` — Spotify session cookie for playlist extraction
 
 Persisted as a small JSON file inside the user's profile (not the project
 tree, so it survives rebuilds and is not committed). All values are local to
@@ -43,6 +44,7 @@ class DesktopSettings:
     cookies_file: str = ""
     default_bitrate: str = "192"
     cookies_enabled: bool = True
+    spotify_sp_dc: str = ""
 
     @staticmethod
     def default_download_dir() -> str:
@@ -77,6 +79,7 @@ class SettingsStore:
                 cookies_file=raw.get("cookies_file", ""),
                 default_bitrate=raw.get("default_bitrate", "192"),
                 cookies_enabled=raw.get("cookies_enabled", True),
+                spotify_sp_dc=raw.get("spotify_sp_dc", ""),
             )
         except (OSError, ValueError):
             return DesktopSettings()
@@ -91,6 +94,7 @@ class SettingsStore:
                     "cookies_file": s.cookies_file,
                     "default_bitrate": s.default_bitrate,
                     "cookies_enabled": s.cookies_enabled,
+                    "spotify_sp_dc": s.spotify_sp_dc,
                 },
                 indent=2,
             ),

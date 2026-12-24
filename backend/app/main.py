@@ -616,6 +616,7 @@ def desktop_settings_get() -> dict:
         "cookies_file": s.cookies_file,
         "default_bitrate": s.default_bitrate,
         "cookies_enabled": s.cookies_enabled,
+        "spotify_sp_dc": s.spotify_sp_dc,
         "default_download_dir": DesktopSettings.default_download_dir(),
         "store_path": desktop_store.path(),
     }
@@ -633,6 +634,7 @@ async def desktop_settings_set(request: Request) -> dict:
     s.cookies_file = body.get("cookies_file", s.cookies_file).strip()
     s.default_bitrate = body.get("default_bitrate", s.default_bitrate).strip() or "192"
     s.cookies_enabled = bool(body.get("cookies_enabled", s.cookies_enabled))
+    s.spotify_sp_dc = body.get("spotify_sp_dc", s.spotify_sp_dc).strip()
     desktop_store.save(s)
 
     # Make the freshly-saved cookie configuration take effect immediately in

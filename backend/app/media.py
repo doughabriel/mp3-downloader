@@ -575,6 +575,11 @@ class MediaEngine:
         cookies off completely (the settings-panel toggle).
         """
         s = self.settings
+        # Load persisted desktop settings for spotify_sp_dc (and other settings)
+        # This ensures we pick up changes made via the settings panel without restart
+        desktop_s = desktop_store.load()
+        s.spotify_sp_dc = desktop_s.spotify_sp_dc or s.spotify_sp_dc
+
         eff_browser = browser if browser is not None else s.cookies_from_browser
         eff_file = cookies_file if cookies_file is not None else s.cookies_file
         if enabled is not None:

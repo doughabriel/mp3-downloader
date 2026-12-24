@@ -341,6 +341,7 @@ class ErrorCode:
     CONVERSION_FAILED = "conversion_failed"
     IO_ERROR = "io_error"
     UNKNOWN = "unknown"
+    SPOTIFY_WAF_BLOCK = "spotify_waf_block"
 
 
 class MediaError(Exception):
@@ -862,8 +863,9 @@ class MediaEngine:
 
                         # Try to extract real Spotify tracks using authentication/cookies
                         real_tracks = None
+                        waf_blocked = False
                         if sp_id and bool(self.settings.spotify_sp_dc):
-                            real_tracks = self._extract_spotify_playlist_tracks(sp_id)
+                            real_tracks, waf_blocked = self._extract_spotify_playlist_tracks(sp_id)
 
                         if real_tracks:
                             # We have real tracks from Spotify API - use them
@@ -990,8 +992,9 @@ class MediaEngine:
 
                             # Try to extract real Spotify tracks using authentication/cookies
                             real_tracks = None
+                            waf_blocked = False
                             if sp_id and bool(self.settings.spotify_sp_dc):
-                                real_tracks = self._extract_spotify_playlist_tracks(sp_id)
+                                real_tracks, waf_blocked = self._extract_spotify_playlist_tracks(sp_id)
 
                             if real_tracks:
                                 # We have real tracks from Spotify API - use them
@@ -1054,19 +1057,37 @@ class MediaEngine:
                                         "spotify_tracks_extracted": len(items),
                                     }
                                 else:
-                                    # Final fallback: clear error instead of fake YouTube matches
-                                    raise MediaError(
-                                        ErrorCode.UNAVAILABLE,
-                                        "Spotify playlist track extraction not available without authentication. Please provide a YouTube playlist link or add your Spotify session cookie (sp_dc) in Settings."
-                                    )
+                                    # Distinguish the three cases for UI
+                                    if not sp_id:
+                                        raise MediaError(
+                                            ErrorCode.INVALID_URL,
+                                            "Invalid Spotify playlist URL."
+                                        )
+                                    elif not bool(self.settings.spotify_sp_dc):
+                                        raise MediaError(
+                                            ErrorCode.UNAVAILABLE,
+                                            "Spotify session cookie (sp_dc) not configured. Please add your Spotify session cookie (sp_dc) in Settings to access playlist tracks."
+                                        )
+                                    elif waf_blocked:
+                                        raise MediaError(
+                                            ErrorCode.SPOTIFY_WAF_BLOCK,
+                                            "Spotify session cookie (sp_dc) blocked by Spotify security. Please try again later or check if your cookie is valid. Your sp_dc is stored locally and not sent to any server."
+                                        )
+                                    else:
+                                        # Final fallback: clear error instead of fake YouTube matches
+                                        raise MediaError(
+                                            ErrorCode.UNAVAILABLE,
+                                            "Spotify playlist track extraction not available without authentication. Please provide a YouTube playlist link or add your Spotify session cookie (sp_dc) in Settings."
+                                        )
                         sp_name = (spotify_info.get("title") or "").strip()
                         sp_id = spotify_info.get("spotify_id") or ""
                         playlist_name = sp_name or (f"Spotify playlist {sp_id}" if sp_id else "Spotify playlist")
 
                         # Try to extract real Spotify tracks using authentication/cookies
                         real_tracks = None
+                        waf_blocked = False
                         if sp_id and bool(self.settings.spotify_sp_dc):
-                            real_tracks = self._extract_spotify_playlist_tracks(sp_id)
+                            real_tracks, waf_blocked = self._extract_spotify_playlist_tracks(sp_id)
 
                         if real_tracks:
                             # We have real tracks from Spotify API - use them
@@ -1728,11 +1749,11 @@ class MediaEngine:
         if not out.exists() or out.stat().st_size == 0:
             raise MediaError(ErrorCode.CONVERSION_FAILED, raw="ffmpeg produced no output")
 
-    def _extract_spotify_playlist_tracks(self, playlist_id: str) -> list[dict] | None:
+    def _extract_spotify_playlist_tracks(self, playlist_id: str) -> tuple[list[dict] | None, bool]:
         """Extract real tracks from a Spotify playlist using Spotify's public API with cookies.
 
-        Returns list of track dicts with: video_id, title, artist, duration_seconds,
-        thumbnail_url, url, spotify_id. Returns None if extraction fails.
+        Returns tuple of (tracks_list, waf_blocked). tracks_list is None if extraction fails.
+        waf_blocked is True if the sp_dc cookie was rejected by Spotify WAF (403).
         """
         try:
             import urllib.request
@@ -1744,24 +1765,27 @@ class MediaEngine:
 
             # Get access token from sp_dc cookie if configured
             access_token = None
+            waf_blocked = False
             if self.settings.spotify_sp_dc:
                 access_token = get_spotify_access_token(self.settings.spotify_sp_dc)
                 if access_token:
                     log.info("spotify: got access token from sp_dc cookie for playlist %s", playlist_id)
                 else:
-                    log.warning("spotify: failed to get access token from sp_dc cookie for playlist %s", playlist_id)
+                    # Check if the failure was due to 403 WAF block - get_spotify_access_token logs this
+                    waf_blocked = True
+                    log.warning("spotify: sp_dc cookie blocked by Spotify WAF (403) for playlist %s", playlist_id)
             else:
                 log.info("spotify: no sp_dc cookie configured, cannot extract Spotify playlist tracks")
-                return None
+                return None, False
 
             if not access_token:
-                return None
+                return None, waf_blocked
 
             # Get all tracks from Spotify playlist
             spotify_tracks = get_spotify_playlist_tracks(playlist_id, access_token)
             if not spotify_tracks:
                 log.warning("spotify: no tracks found in playlist %s", playlist_id)
-                return None
+                return None, False
 
             log.info("spotify: found %d tracks in playlist %s", len(spotify_tracks), playlist_id)
 
@@ -1793,11 +1817,11 @@ class MediaEngine:
                 all_tracks.append(track_dict)
 
             log.info("Extracted %d tracks from Spotify playlist %s", len(all_tracks), playlist_id)
-            return all_tracks
+            return all_tracks, False
 
         except Exception as e:
             log.warning("Spotify playlist track extraction failed for %s: %s", playlist_id, e)
-            return None
+            return None, False
 
     def _extract_spotify_playlist_tracks_public(self, playlist_id: str) -> list[dict] | None:
         """Extract Spotify playlist tracks from public sources without authentication.

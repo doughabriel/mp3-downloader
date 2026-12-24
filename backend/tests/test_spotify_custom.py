@@ -45,6 +45,8 @@ def test_analyze_spotify_playlist_empty_search_query(engine):
             # Mock cookies disabled to force public path
             engine.cookies.enabled = False
 
+            with patch.object(engine, '_extract_spotify_playlist_tracks') as mock_tracks:
+                mock_tracks.return_value = (None, False) # (tracks, waf_blocked)
             with patch.object(engine, '_extract_spotify_playlist_tracks_public') as mock_public:
                 mock_public.return_value = None # Force UNAVAILABLE error
 
@@ -62,7 +64,8 @@ def test_analyze_spotify_playlist_no_cookies_unavailable_no_ytdlp(engine):
     UNAVAILABLE and never reach yt-dlp (no ''/' ' URLs, no fake YouTube matches)."""
     import asyncio
     engine.cookies.enabled = False
-    with patch.object(engine, '_extract_spotify_playlist_tracks_public', return_value=None), \
+    with patch.object(engine, '_extract_spotify_playlist_tracks', return_value=(None, False)), \
+         patch.object(engine, '_extract_spotify_playlist_tracks_public', return_value=None), \
          patch.object(engine, '_run_extract', side_effect=AssertionError("yt-dlp must not be called for a cookie-less Spotify playlist")):
         with pytest.raises(MediaError) as exc_info:
             asyncio.run(engine.analyze("https://open.spotify.com/playlist/36bzflyK94vil20dTCBc8Q"))

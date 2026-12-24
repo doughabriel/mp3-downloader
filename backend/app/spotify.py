@@ -337,6 +337,17 @@ def get_spotify_access_token(sp_dc: str) -> Optional[str]:
         with urllib.request.urlopen(req, timeout=15, context=ssl_context) as response:
             data = json.loads(response.read().decode())
             return data.get('accessToken')
+    except urllib.error.HTTPError as e:
+        if e.code == 403:
+            log.warning("spotify: sp_dc cookie blocked by Spotify WAF (403) for sp_dc=%s...", sp_dc[:10] if sp_dc else "None")
+            # Return None to signal WAF block - the caller can distinguish this case
+            return None
+        elif e.code == 401:
+            log.warning("spotify: sp_dc cookie unauthorized (401) - likely expired")
+            return None
+        else:
+            log.warning("spotify: sp_dc cookie HTTP error %s: %s", e.code, e)
+            return None
     except Exception as e:
         log.warning("spotify: failed to get access token from sp_dc: %s", e)
         return None

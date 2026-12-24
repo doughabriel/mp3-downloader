@@ -406,6 +406,9 @@ export default function App() {
               playlistTitle={pj.title}
               onToast={showToast}
               onComplete={(state) => handlePlaylistComplete(state, pj.title)}
+              showManualInput={false}
+              onManualInputClose={() => {}}
+              onTracksPasted={() => {}}
             />
           ))}
 

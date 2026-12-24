@@ -14,6 +14,12 @@ interface Props {
   playlistTitle: string
   onToast?: (msg: string) => void
   onComplete: (state: 'done' | 'error', title: string) => void
+  /** Optional initial track list for manual fallback mode */
+  initialTracks?: TrackState[]
+  /** Whether to show the manual track input area */
+  showManualInput: boolean
+  onManualInputClose: () => void
+  onTracksPasted: (tracks: TrackState[]) => void
 }
 
 // ---------------------------------------------------------------------------

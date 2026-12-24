@@ -1788,74 +1788,227 @@ class MediaEngine:
 
         Returns tuple of (tracks_list, waf_blocked). tracks_list is None if extraction fails.
         waf_blocked is True if the sp_dc cookie was rejected by Spotify WAF (403).
+
+        Fallback cascade (applied in order when primary path fails):
+        1. Spotify Web API via access token (sp_dc cookie) — already handled above.
+        2. Spotify embed page `__NEXT_DATA__` parsing (public, may work without auth for some playlists).
+        3. Spotify oEmbed endpoint — limited metadata, no tracks, but gives title/author/thumbnail.
+        4. Public Spotify page scraping with `__NEXT_DATA__` extraction (may work without auth).
+        5. Clear error with UI distinction between "no cookie", "WAF block", and "unavailable".
         """
         try:
             import urllib.request
             import urllib.error
             import ssl
+            import json
+            import re
 
-            # Use the new Spotify module functions for better handling
-            from .spotify import get_spotify_access_token, get_spotify_playlist_tracks, search_youtube_for_spotify_track
+            _USER_AGENT = (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/125.0 Safari/537.36"
+            )
 
-            # Get access token from sp_dc cookie if configured
+            # ── Step 1: Try Spotify Web API via access token ────────────────────────
             access_token = None
             waf_blocked = False
             if self.settings.spotify_sp_dc:
+                from .spotify import get_spotify_access_token
                 access_token = get_spotify_access_token(self.settings.spotify_sp_dc)
                 if access_token:
                     log.info("spotify: got access token from sp_dc cookie for playlist %s", playlist_id)
                 else:
-                    # Check if the failure was due to 403 WAF block - get_spotify_access_token logs this
+                    # Check if the failure was due to 403 WAF block
                     waf_blocked = True
                     log.warning("spotify: sp_dc cookie blocked by Spotify WAF (403) for playlist %s", playlist_id)
             else:
-                log.info("spotify: no sp_dc cookie configured, cannot extract Spotify playlist tracks")
-                return None, False
+                log.info("spotify: no sp_dc cookie configured, skipping API path")
 
-            if not access_token:
-                return None, waf_blocked
+            if access_token:
+                from .spotify import get_spotify_playlist_tracks
+                spotify_tracks = get_spotify_playlist_tracks(playlist_id, access_token)
+                if spotify_tracks:
+                    log.info("spotify: found %d tracks via Web API for playlist %s", len(spotify_tracks), playlist_id)
+                    # Convert to our track format with YouTube search
+                    all_tracks = []
+                    for track in spotify_tracks:
+                        title = track.get('title', '')
+                        artist = track.get('artist', '')
+                        album_name = track.get('album', '')
+                        duration_ms = track.get('duration_ms')
+                        thumbnail_url = track.get('thumbnail_url')
+                        spotify_id = track.get('spotify_id', '')
 
-            # Get all tracks from Spotify playlist
-            spotify_tracks = get_spotify_playlist_tracks(playlist_id, access_token)
-            if not spotify_tracks:
-                log.warning("spotify: no tracks found in playlist %s", playlist_id)
-                return None, False
+                        video_id = None
+                        if title and artist:
+                            video_id = self._search_youtube_for_spotify_track(f"{title} {artist}")
 
-            log.info("spotify: found %d tracks in playlist %s", len(spotify_tracks), playlist_id)
+                        track_dict = {
+                            "spotify_id": spotify_id,
+                            "title": title,
+                            "artist": artist,
+                            "album": album_name,
+                            "duration_seconds": duration_ms // 1000 if duration_ms else None,
+                            "thumbnail_url": thumbnail_url,
+                            "url": f"https://www.youtube.com/watch?v={video_id}" if video_id else None,
+                            "video_id": video_id,
+                        }
+                        all_tracks.append(track_dict)
 
-            # Convert to our track format with YouTube search
-            all_tracks = []
-            for track in spotify_tracks:
-                title = track.get('title', '')
-                artist = track.get('artist', '')
-                album_name = track.get('album', '')
-                duration_ms = track.get('duration_ms')
-                thumbnail_url = track.get('thumbnail_url')
-                spotify_id = track.get('spotify_id', '')
+                    log.info("Extracted %d tracks from Spotify playlist %s via Web API", len(all_tracks), playlist_id)
+                    return all_tracks, False
 
-                # Search YouTube for this specific track
-                video_id = None
-                if title and artist:
-                    video_id = search_youtube_for_spotify_track(title, artist)
+            # ── Step 2: Try embed page __NEXT_DATA__ (may work without full auth) ──
+            embed_url = f"https://open.spotify.com/embed/playlist/{playlist_id}"
+            try:
+                req = urllib.request.Request(embed_url, headers={'User-Agent': _USER_AGENT})
+                with urllib.request.urlopen(req, timeout=15) as response:
+                    html = response.read().decode('utf-8', errors='ignore')
+                next_data_match = re.search(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', html, re.DOTALL)
+                if next_data_match:
+                    try:
+                        next_data = json.loads(next_data_match.group(1))
+                        # Navigate to tracks in the Redux state
+                        tracks_data = next_data.get('props', {}).get('pageProps', {}).get('state', {}).get('data', {}).get('entity', {}).get('playlist', {}).get('tracks', {}).get('items', [])
+                        if tracks_data:
+                            all_tracks = []
+                            for item in tracks_data:
+                                track = item.get('track')
+                                if not track or track.get('is_local', False):
+                                    continue
+                                spotify_id = track.get('id')
+                                title = track.get('name', '')
+                                artists = track.get('artists', [])
+                                artist = ', '.join(a.get('name', '') for a in artists)
+                                album = track.get('album', {})
+                                album_name = album.get('name', '')
+                                duration_ms = track.get('duration_ms')
+                                thumbnail_url = None
+                                images = album.get('images', [])
+                                if images:
+                                    for img in images:
+                                        if img.get('width') == 300 and img.get('height') == 300:
+                                            thumbnail_url = img.get('url')
+                                            break
+                                    if not thumbnail_url and images:
+                                        thumbnail_url = images[0].get('url')
+                                video_id = None
+                                if title and artist:
+                                    video_id = self._search_youtube_for_spotify_track(f"{title} {artist}")
+                                track_dict = {
+                                    "spotify_id": spotify_id,
+                                    "title": title,
+                                    "artist": artist,
+                                    "album": album_name,
+                                    "duration_seconds": duration_ms // 1000 if duration_ms else None,
+                                    "thumbnail_url": thumbnail_url,
+                                    "url": f"https://www.youtube.com/watch?v={video_id}" if video_id else None,
+                                    "video_id": video_id,
+                                }
+                                all_tracks.append(track_dict)
+                            log.info("Extracted %d tracks from Spotify embed page for playlist %s", len(all_tracks), playlist_id)
+                            return all_tracks, False
+                    except Exception as e:
+                        log.warning("spotify: failed to parse embed __NEXT_DATA__: %s", e)
+            except Exception as e:
+                log.warning("spotify: embed page failed for %s: %s", playlist_id, e)
 
-                track_dict = {
-                    "spotify_id": spotify_id,
-                    "title": title,
-                    "artist": artist,
-                    "album": album_name,
-                    "duration_seconds": duration_ms // 1000 if duration_ms else None,
-                    "thumbnail_url": thumbnail_url,
-                    "url": f"https://www.youtube.com/watch?v={video_id}" if video_id else None,
-                    "video_id": video_id,
-                }
-                all_tracks.append(track_dict)
+            # ── Step 3: Try public Spotify page __NEXT_DATA__ ──────────────────────
+            public_url = f"https://open.spotify.com/playlist/{playlist_id}"
+            try:
+                req = urllib.request.Request(public_url, headers={'User-Agent': _USER_AGENT})
+                with urllib.request.urlopen(req, timeout=15) as response:
+                    html = response.read().decode('utf-8', errors='ignore')
+                next_data_match = re.search(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', html, re.DOTALL)
+                if next_data_match:
+                    try:
+                        next_data = json.loads(next_data_match.group(1))
+                        tracks_data = next_data.get('props', {}).get('pageProps', {}).get('state', {}).get('data', {}).get('entity', {}).get('playlist', {}).get('tracks', {}).get('items', [])
+                        if tracks_data:
+                            all_tracks = []
+                            for item in tracks_data:
+                                track = item.get('track')
+                                if not track or track.get('is_local', False):
+                                    continue
+                                spotify_id = track.get('id')
+                                title = track.get('name', '')
+                                artists = track.get('artists', [])
+                                artist = ', '.join(a.get('name', '') for a in artists)
+                                album = track.get('album', {})
+                                album_name = album.get('name', '')
+                                duration_ms = track.get('duration_ms')
+                                thumbnail_url = None
+                                images = album.get('images', [])
+                                if images:
+                                    for img in images:
+                                        if img.get('width') == 300 and img.get('height') == 300:
+                                            thumbnail_url = img.get('url')
+                                            break
+                                    if not thumbnail_url and images:
+                                        thumbnail_url = images[0].get('url')
+                                video_id = None
+                                if title and artist:
+                                    video_id = self._search_youtube_for_spotify_track(f"{title} {artist}")
+                                track_dict = {
+                                    "spotify_id": spotify_id,
+                                    "title": title,
+                                    "artist": artist,
+                                    "album": album_name,
+                                    "duration_seconds": duration_ms // 1000 if duration_ms else None,
+                                    "thumbnail_url": thumbnail_url,
+                                    "url": f"https://www.youtube.com/watch?v={video_id}" if video_id else None,
+                                    "video_id": video_id,
+                                }
+                                all_tracks.append(track_dict)
+                            log.info("Extracted %d tracks from Spotify public page for playlist %s", len(all_tracks), playlist_id)
+                            return all_tracks, False
+                    except Exception as e:
+                        log.warning("spotify: failed to parse public page __NEXT_DATA__: %s", e)
+            except Exception as e:
+                log.warning("spotify: public page failed for %s: %s", playlist_id, e)
 
-            log.info("Extracted %d tracks from Spotify playlist %s", len(all_tracks), playlist_id)
-            return all_tracks, False
+            # ── Step 4: oEmbed endpoint — limited metadata, no tracks ───────────────
+            oembed_url = f"https://open.spotify.com/oembed?url=https://open.spotify.com/playlist/{playlist_id}"
+            try:
+                req = urllib.request.Request(oembed_url, headers={'User-Agent': _USER_AGENT})
+                with urllib.request.urlopen(req, timeout=10) as response:
+                    oembed_data = json.loads(response.read().decode())
+                log.info("oEmbed retrieved for playlist %s: title=%s, author=%s, thumbnail=%s",
+                         playlist_id, oembed_data.get('title'), oembed_data.get('author_name'), oembed_data.get('thumbnail_url'))
+            except Exception as e:
+                log.warning("spotify: oEmbed failed for %s: %s", playlist_id, e)
+
+            # ── Step 5: Final fallback — clear error with UI distinction ─────────────
+            if waf_blocked:
+                from .media import MediaError, ErrorCode
+                raise MediaError(
+                    ErrorCode.SPOTIFY_WAF_BLOCK,
+                    "Spotify session cookie (sp_dc) blocked by Spotify security. Please try again later or check if your cookie is valid. Your sp_dc is stored locally and not sent to any server."
+                )
+            elif not self.settings.spotify_sp_dc:
+                from .media import MediaError, ErrorCode
+                raise MediaError(
+                    ErrorCode.UNAVAILABLE,
+                    "Spotify session cookie (sp_dc) not configured. Please add your Spotify session cookie (sp_dc) in Settings to access playlist tracks."
+                )
+            else:
+                from .media import MediaError, ErrorCode
+                raise MediaError(
+                    ErrorCode.UNAVAILABLE,
+                    "Spotify playlist track extraction not available without authentication. Please provide a YouTube playlist link or add your Spotify session cookie (sp_dc) in Settings."
+                )
 
         except Exception as e:
             log.warning("Spotify playlist track extraction failed for %s: %s", playlist_id, e)
-            return None, False
+            # Distinguish the three cases even on unexpected errors
+            if waf_blocked:
+                from .media import MediaError, ErrorCode
+                raise MediaError(ErrorCode.SPOTIFY_WAF_BLOCK, str(e))
+            elif not self.settings.spotify_sp_dc:
+                from .media import MediaError, ErrorCode
+                raise MediaError(ErrorCode.UNAVAILABLE, str(e))
+            else:
+                from .media import MediaError, ErrorCode
+                raise MediaError(ErrorCode.UNAVAILABLE, str(e))
 
     def _extract_spotify_playlist_tracks_public(self, playlist_id: str) -> list[dict] | None:
         """Extract Spotify playlist tracks from public sources without authentication.

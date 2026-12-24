@@ -141,6 +141,7 @@ const it: Dict = {
   err_conversion_failed: "La conversione in MP3 è fallita (FFmpeg).",
   err_io_error: "Problema di scrittura o spazio su disco.",
   err_unknown: "Errore imprevisto. Controlla i log dell'applicazione.",
+  err_spotify_waf_block: "Il cookie di sessione Spotify (sp_dc) è stato bloccato dalla sicurezza di Spotify. Prova di nuovo più tardi o verifica se il cookie è valido. Il tuo sp_dc è memorizzato localmente e non viene inviato a nessun server.",
 
   /* Bitrate descriptions — displayed next to the selection */
   bitrate_128: "128 kbps: qualità standard, buona per la maggior parte dei brani (~1.0 MB/min)",
@@ -314,6 +315,7 @@ const en: Dict = {
   err_conversion_failed: "MP3 conversion failed (FFmpeg).",
   err_io_error: "Disk write or out-of-space problem.",
   err_unknown: "An unexpected error occurred.",
+  err_spotify_waf_block: "The Spotify session cookie (sp_dc) was blocked by Spotify security. Please try again later or check if your cookie is valid. Your sp_dc is stored locally and not sent to any server.",
   err_network_backend: "Local backend unreachable. Check that the application is running (see the log at %APPDATA%\\mp3-downloader\\tauri_startup.log).",
   err_rate_limited: "Too many requests in a short time: wait a few seconds and retry.",
   err_no_tracks_selected: "No track selected: pick at least one.",

@@ -103,9 +103,10 @@ def _path_exists(raw: str) -> bool:
     return Path(__file__).resolve().parents[2].joinpath(raw).exists()
 
 
-def cookie_source_for_mode(browser: str, cookies_file: str, mode: str) -> CookieSource:
+def cookie_source_for_mode(browser: str, cookies_file: str, mode: str, enabled: bool | None = None) -> CookieSource:
     """Build a :class:`CookieSource`, forcing it off in public ``web`` mode."""
-    enabled = mode in ("local", "desktop")
+    if enabled is None:
+        enabled = mode in ("local", "desktop")
     src = CookieSource(browser=browser, cookies_file=cookies_file, enabled=enabled, mode=mode)
     if not enabled and (browser or cookies_file):
         log.warning("cookies configured but ignored: APP_MODE=%s is public", mode)

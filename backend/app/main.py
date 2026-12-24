@@ -119,7 +119,7 @@ def apply_desktop_startup_cookies(settings_obj: Settings, engine_obj: MediaEngin
         engine_obj.refresh_cookies(
             s.cookies_from_browser or None,
             s.cookies_file or None,
-            enabled=s.cookies_enabled,
+            enabled=True,
         )
         log.info(
             "desktop settings applied on startup: %s | sp_dc=%s",

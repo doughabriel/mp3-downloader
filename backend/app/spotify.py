@@ -316,12 +316,25 @@ def get_spotify_access_token(sp_dc: str) -> Optional[str]:
         # Spotify web player auth endpoint (public endpoint used by web player)
         auth_url = "https://open.spotify.com/get_access_token?reason=transport&productType=web_player"
 
+        # Browser-like headers: open.spotify.com fronts get_access_token with
+        # an Akamai WAF that 403s "URL Blocked" on bare Python requests.
+        # Sending the sec-ch-ua / sec-fetch family reduces the block rate; when
+        # the block is IP/TLS based no client-side header helps, and the caller
+        # falls back to the cookie-injected page extraction in media.py.
         headers = {
             'User-Agent': _USER_AGENT,
-            'Accept': 'application/json',
+            'Accept': 'application/json, text/plain, */*',
             'Accept-Language': 'en-US,en;q=0.9',
             'Referer': 'https://open.spotify.com/',
             'Origin': 'https://open.spotify.com',
+            'DNT': '1',
+            'Upgrade-Insecure-Requests': '1',
+            'sec-ch-ua': '"Chromium";v="125", "Google Chrome";v="125", "Not.A/Brand";v="24"',
+            'sec-ch-ua-mobile': '?0',
+            'sec-ch-ua-platform': '"Windows"',
+            'Sec-Fetch-Dest': 'empty',
+            'Sec-Fetch-Mode': 'cors',
+            'Sec-Fetch-Site': 'same-origin',
         }
 
         # Add the sp_dc cookie

@@ -45,9 +45,9 @@ def test_analyze_spotify_playlist_empty_search_query(engine):
             # Mock cookies disabled to force public path
             engine.cookies.enabled = False
 
-            with patch.object(engine, '_extract_spotify_playlist_tracks') as mock_tracks:
+            with patch.object(engine, '_extract_spotify_playlist_tracks') as mock_tracks, \
+                 patch.object(engine, '_extract_spotify_playlist_tracks_public') as mock_public:
                 mock_tracks.return_value = (None, False) # (tracks, waf_blocked)
-            with patch.object(engine, '_extract_spotify_playlist_tracks_public') as mock_public:
                 mock_public.return_value = None # Force UNAVAILABLE error
 
                 import asyncio

@@ -928,11 +928,28 @@ class MediaEngine:
                                     "spotify_tracks_extracted": len(items),
                                 }
                             else:
-                                # Final fallback: clear error instead of fake YouTube matches
-                                raise MediaError(
-                                    ErrorCode.UNAVAILABLE,
-                                    "Spotify playlist track extraction not available without authentication. Please provide a YouTube playlist link or add your Spotify session cookie (sp_dc) in Settings."
-                                )
+                                # Distinguish the three cases for UI
+                                if not sp_id:
+                                    raise MediaError(
+                                        ErrorCode.INVALID_URL,
+                                        "Invalid Spotify playlist URL."
+                                    )
+                                elif not bool(self.settings.spotify_sp_dc):
+                                    raise MediaError(
+                                        ErrorCode.UNAVAILABLE,
+                                        "Spotify session cookie (sp_dc) not configured. Please add your Spotify session cookie (sp_dc) in Settings to access playlist tracks."
+                                    )
+                                elif waf_blocked:
+                                    raise MediaError(
+                                        ErrorCode.SPOTIFY_WAF_BLOCK,
+                                        "Spotify session cookie (sp_dc) blocked by Spotify security. Please try again later or check if your cookie is valid. Your sp_dc is stored locally and not sent to any server."
+                                    )
+                                else:
+                                    # Final fallback: clear error instead of fake YouTube matches
+                                    raise MediaError(
+                                        ErrorCode.UNAVAILABLE,
+                                        "Spotify playlist track extraction not available without authentication. Please provide a YouTube playlist link or add your Spotify session cookie (sp_dc) in Settings."
+                                    )
                 else:
                     spotify_info = _extract_spotify_track_info(url)
                     if spotify_info:
@@ -1150,11 +1167,28 @@ class MediaEngine:
                                     "spotify_tracks_extracted": len(items),
                                 }
                             else:
-                                # Final fallback: clear error instead of fake YouTube matches
-                                raise MediaError(
-                                    ErrorCode.UNAVAILABLE,
-                                    "Spotify playlist track extraction not available without authentication. Please provide a YouTube playlist link or add your Spotify session cookie (sp_dc) in Settings."
-                                )
+                                # Distinguish the three cases for UI
+                                if not sp_id:
+                                    raise MediaError(
+                                        ErrorCode.INVALID_URL,
+                                        "Invalid Spotify playlist URL."
+                                    )
+                                elif not bool(self.settings.spotify_sp_dc):
+                                    raise MediaError(
+                                        ErrorCode.UNAVAILABLE,
+                                        "Spotify session cookie (sp_dc) not configured. Please add your Spotify session cookie (sp_dc) in Settings to access playlist tracks."
+                                    )
+                                elif waf_blocked:
+                                    raise MediaError(
+                                        ErrorCode.SPOTIFY_WAF_BLOCK,
+                                        "Spotify session cookie (sp_dc) blocked by Spotify security. Please try again later or check if your cookie is valid. Your sp_dc is stored locally and not sent to any server."
+                                    )
+                                else:
+                                    # Final fallback: clear error instead of fake YouTube matches
+                                    raise MediaError(
+                                        ErrorCode.UNAVAILABLE,
+                                        "Spotify playlist track extraction not available without authentication. Please provide a YouTube playlist link or add your Spotify session cookie (sp_dc) in Settings."
+                                    )
                     else:
                         vid = info.get("id")
                         duration = info.get("duration")

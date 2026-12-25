@@ -11,7 +11,6 @@ import {
 } from './components/JobQueue'
 import { PlaylistPreview } from './components/PlaylistPreview'
 import { PlaylistJobPanel } from './components/PlaylistJobPanel'
-import { ManualTrackInput } from './components/ManualTrackInput'
 import { HistoryPanel } from './components/HistoryPanel'
 import { SettingsPanel } from './components/SettingsPanel'
 import {
@@ -238,21 +237,6 @@ export default function App() {
     [preview, url, bitrate, cleanTitle],
   )
 
-  // Called when the user submits the manual track list and a job is started.
-  // Register it as a running playlist job and clear the preview so the
-  // ManualTrackInput panel is replaced by the live PlaylistJobPanel.
-  const onManualConverted = useCallback(
-    (jobId: string, title: string, _trackCount: number) => {
-      setPlaylistJobs((prev) => [
-        { job_id: jobId, title: title || t('spotify_playlist') },
-        ...prev,
-      ])
-      setPreview(null)
-      setPreviewError(null)
-    },
-    [t],
-  )
-
   const onJobFinished = useCallback(
     (info: JobFinishedInfo) => {
       if (info.state === 'done' && info.result) {
@@ -341,12 +325,8 @@ export default function App() {
 
   const isPlaylist = preview?.kind === 'playlist'
   // Spotify playlist whose tracks couldn't be extracted (WAF / no cookie / 404).
-  // Auto-open the manual-input panel when the backend flags it, OR when a
-  // Spotify playlist came back with zero tracks. Never hidden behind a toggle.
-  const needsManualInput =
-    isPlaylist &&
-    ((preview?.manual_input_required === true) ||
-      (preview?.is_spotify === true && (preview?.playlist_items?.length ?? 0) === 0))
+  // Manual input is now hidden from the main flow.
+  const needsManualInput = false
 
   return (
     <div className="min-h-screen bg-slate-900 text-slate-100">
@@ -359,16 +339,8 @@ export default function App() {
           {isPlaylist && preview?.playlist_items ? (
             <>
               {needsManualInput && preview ? (
-                // 0 tracks / WAF-blocked Spotify playlist: the panel opens by
-                // itself (no toggle to find) and Convert stays disabled above
-                // until the user pastes tracks.
-                <ManualTrackInput
-                  sourceUrl={url}
-                  preview={preview}
-                  bitrate={bitrate}
-                  cleanTitle={cleanTitle}
-                  onConverted={onManualConverted}
-                />
+                // Manual input is now disabled in the main flow per user request
+                null
               ) : (
                 <>
                   <PlaylistPreview
@@ -403,10 +375,18 @@ export default function App() {
                     cleanTitle={cleanTitle}
                     onCleanTitleChange={setCleanTitle}
                     onConvert={() => void convertSelectedPlaylist(scope === 'selected' ? Array.from(selected) : null)}
-                    canConvert={preview.manual_input_required ? false : (scope === 'all' || selected.size > 0)}
+                    canConvert={preview.manual_input_required ? false : (scope === 'all' || (preview.playlist_items?.length ?? 0) > 0 && selected.size > 0)}
                     isConverting={busy}
                     durationSeconds={totalDurationSeconds}
                   />
+
+                  {preview.manual_input_required && (
+                    <div className="rounded-xl border border-red-900/50 bg-red-950/20 p-4 text-center">
+                      <p className="text-sm text-red-300">
+                        {preview.spotify_note || t('err_spotify_blocked')}
+                      </p>
+                    </div>
+                  )}
                 </>
               )}
             </>

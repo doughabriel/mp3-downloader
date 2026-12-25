@@ -61,21 +61,22 @@ def test_analyze_spotify_playlist_empty_search_query(engine):
 
 def test_analyze_spotify_playlist_no_cookies_unavailable_no_ytdlp(engine):
     """Regression: a Spotify playlist URL without cookies must return
-    manual_input_required: True instead of raising an exception, allowing
-    user to paste tracks manually (no fake YouTube matches)."""
+    manual_input_required: False (no forced manual input in main flow) and a clear
+    error note instead of raising an exception. User can still paste tracks via
+    the manual panel if needed, but it's not auto-opened in the main flow."""
     import asyncio
     engine.cookies.enabled = False
     with patch.object(engine, '_extract_spotify_playlist_tracks', return_value=(None, False)), \
          patch.object(engine, '_extract_spotify_playlist_tracks_public', return_value=None), \
          patch.object(engine, '_run_extract', side_effect=AssertionError("yt-dlp must not be called for a cookie-less Spotify playlist")):
-        # This should return a result with manual_input_required: True, not raise
+        # This should return a result with manual_input_required: False (no auto-opened manual panel)
         result = asyncio.run(engine.analyze("https://open.spotify.com/playlist/36bzflyK94vil20dTCBc8Q"))
 
     assert result["kind"] == "playlist"
-    assert result["manual_input_required"] is True
+    assert result["manual_input_required"] is False
     assert result["playlist_count"] == 0
     assert result["playlist_items"] == []
-    assert "Spotify session cookie" in result["spotify_note"]
+    assert "Public sources" in result["spotify_note"] or "YouTube playlist search" in result["spotify_note"]
 
 def test_analyze_spotify_track_blank_search_query_unavailable(engine):
     """Regression: a blank/whitespace search_query must become a clean
@@ -91,8 +92,9 @@ def test_analyze_spotify_track_blank_search_query_unavailable(engine):
 
 def test_analyze_spotify_playlist_manual_input_required_on_blocked(engine):
     """Regression: Spotify playlist blocked (WAF 403/404 or no cookies) must return
-    manual_input_required: True instead of raising an exception, allowing user
-    to paste tracks manually."""
+    manual_input_required: False (no forced manual input in main flow) and a clear
+    error note instead of raising an exception. User can still paste tracks via
+    the manual panel if needed, but it's not auto-opened in the main flow."""
     import asyncio
 
     with patch('app.validate.validate_and_parse') as mock_validate:
@@ -110,14 +112,14 @@ def test_analyze_spotify_playlist_manual_input_required_on_blocked(engine):
             with patch.object(engine, '_extract_spotify_playlist_tracks', return_value=(None, False)), \
                  patch.object(engine, '_extract_spotify_playlist_tracks_public', return_value=None):
 
-                # This should return a result with manual_input_required: True, not raise
+                # This should return a result with manual_input_required: False (no auto-opened manual panel)
                 result = asyncio.run(engine.analyze("https://open.spotify.com/playlist/test_playlist_id"))
 
                 assert result["kind"] == "playlist"
-                assert result["manual_input_required"] is True
+                assert result["manual_input_required"] is False
                 assert result["playlist_count"] == 0
                 assert result["playlist_items"] == []
-                assert "Spotify session cookie" in result["spotify_note"]
+                assert "Public sources" in result["spotify_note"] or "YouTube playlist search" in result["spotify_note"]
 
 def test_analyze_spotify_playlist_title_available_flags(engine):
     """Regression: when the real title cannot be recovered (oEmbed/og blocked),

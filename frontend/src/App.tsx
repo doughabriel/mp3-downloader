@@ -58,6 +58,7 @@ export default function App() {
   const [preview, setPreview] = useState<PreviewData | null>(null)
   const [analyzing, setAnalyzing] = useState(false)
   const [previewError, setPreviewError] = useState<string | null>(null)
+  const [manualInputRequired, setManualInputRequired] = useState(false)
 
   // ---- conversion options ----
   const [bitrate, setBitrate] = useState('192')
@@ -133,6 +134,7 @@ export default function App() {
           if (res.preview.kind === 'playlist' && res.preview.manual_input_required) {
             setPlaylistJobs([]) // Clear any existing playlist jobs
             setPreviewError(null) // Clear any error messages
+            setManualInputRequired(true) // Auto-open manual input panel
           }
         } else {
           setPreviewError(formatError('it', res.error_code, res.error_message))
@@ -372,7 +374,7 @@ export default function App() {
                 cleanTitle={cleanTitle}
                 onCleanTitleChange={setCleanTitle}
                 onConvert={() => void convertSelectedPlaylist(scope === 'selected' ? Array.from(selected) : null)}
-                canConvert={scope === 'all' || selected.size > 0}
+                canConvert={preview.manual_input_required ? false : (scope === 'all' || selected.size > 0)}
                 isConverting={busy}
                 durationSeconds={totalDurationSeconds}
               />
@@ -411,8 +413,8 @@ export default function App() {
               playlistTitle={pj.title}
               onToast={showToast}
               onComplete={(state) => handlePlaylistComplete(state, pj.title)}
-              showManualInput={false}
-              onManualInputClose={() => {}}
+              showManualInput={Boolean(manualInputRequired || (preview?.kind === 'playlist' && preview.manual_input_required))}
+              onManualInputClose={() => setManualInputRequired(false)}
               onTracksPasted={() => {}}
             />
           ))}

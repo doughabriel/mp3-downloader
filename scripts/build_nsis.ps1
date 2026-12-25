@@ -38,7 +38,7 @@ Write-Host "=== [3/5] building release (runtime + frontend + tauri/nsis) ==="
 npm run build:all
 
 $ExePath   = Join-Path $ProjectRoot "src-tauri\target\release\app.exe"
-$NsisPath  = Join-Path $ProjectRoot "src-tauri\target\release\bundle\nsis\MP3 Downloader_0.1.0_x64-setup.exe"
+$NsisPath  = Join-Path $ProjectRoot "src-tauri\target\release\bundle\nsis\MP3 Downloader_0.2.0_x64-setup.exe"
 if (-not (Test-Path $ExePath)) { throw "app.exe not found at $ExePath after build" }
 
 Write-Host "=== [4/5] SHA-256 ==="

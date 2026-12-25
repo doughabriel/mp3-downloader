@@ -115,6 +115,14 @@ def _copy_runtime(base: Path, dst: Path) -> None:
     for pyc in dst.rglob("*.pyc"):
         pyc.unlink(missing_ok=True)
 
+    # Also clean __pycache__ / .pyc from backend source to avoid stale bytecode
+    backend_dst = dst / "backend"
+    if backend_dst.exists():
+        for pyc in list(backend_dst.rglob("__pycache__")):
+            shutil.rmtree(pyc, ignore_errors=True)
+        for pyc in backend_dst.rglob("*.pyc"):
+            pyc.unlink(missing_ok=True)
+
 
 def _copy_backend(dst: Path) -> None:
     print("[backend] copying app source")

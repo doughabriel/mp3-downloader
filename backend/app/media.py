@@ -1964,119 +1964,12 @@ class MediaEngine:
             except Exception as e:
                 log.warning("spotify: oEmbed failed for %s: %s", playlist_id, e)
 
-            # ── Step 5: Final fallback — return empty items with manual input flag ─────────────
-            if waf_blocked:
-                # Final fallback: return empty items with a special note so frontend can show manual input
-                return {
-                    "kind": "playlist",
-                    "playlist_id": sp_id,
-                    "playlist_title": playlist_name,
-                    "title": playlist_name,
-                    "playlist_count": 0,
-                    "playlist_items": [],
-                    "thumbnail_url": None,
-                    "channel": None,
-                    "source_url": url,
-                    "is_spotify": True,
-                    "spotify_note": "Spotify session cookie (sp_dc) blocked by Spotify security. Please try again later or check if your cookie is valid. Your sp_dc is stored locally and not sent to any server.",
-                    "spotify_tracks_found": 0,
-                    "spotify_tracks_extracted": 0,
-                    "manual_input_required": True,  # Signal frontend to show manual track input
-                }
-            elif not self.settings.spotify_sp_dc:
-                # Final fallback: return empty items with a special note so frontend can show manual input
-                return {
-                    "kind": "playlist",
-                    "playlist_id": sp_id,
-                    "playlist_title": playlist_name,
-                    "title": playlist_name,
-                    "playlist_count": 0,
-                    "playlist_items": [],
-                    "thumbnail_url": None,
-                    "channel": None,
-                    "source_url": url,
-                    "is_spotify": True,
-                    "spotify_note": "Spotify session cookie (sp_dc) not configured. Please add your Spotify session cookie (sp_dc) in Settings to access playlist tracks.",
-                    "spotify_tracks_found": 0,
-                    "spotify_tracks_extracted": 0,
-                    "manual_input_required": True,  # Signal frontend to show manual track input
-                }
-            else:
-                # Final fallback: return empty items with a special note so frontend can show manual input
-                return {
-                    "kind": "playlist",
-                    "playlist_id": sp_id,
-                    "playlist_title": playlist_name,
-                    "title": playlist_name,
-                    "playlist_count": 0,
-                    "playlist_items": [],
-                    "thumbnail_url": None,
-                    "channel": None,
-                    "source_url": url,
-                    "is_spotify": True,
-                    "spotify_note": "Spotify playlist track extraction not available without authentication. Please provide a YouTube playlist link or add your Spotify session cookie (sp_dc) in Settings.",
-                    "spotify_tracks_found": 0,
-                    "spotify_tracks_extracted": 0,
-                    "manual_input_required": True,  # Signal frontend to show manual track input
-                }
+            # ── Step 5: Final fallback — return None to signal manual input required
+            return None, waf_blocked
 
         except Exception as e:
             log.warning("Spotify playlist track extraction failed for %s: %s", playlist_id, e)
-            # Distinguish the three cases even on unexpected errors
-            if waf_blocked:
-                # Final fallback: return empty items with a special note so frontend can show manual input
-                return {
-                    "kind": "playlist",
-                    "playlist_id": sp_id,
-                    "playlist_title": playlist_name,
-                    "title": playlist_name,
-                    "playlist_count": 0,
-                    "playlist_items": [],
-                    "thumbnail_url": None,
-                    "channel": None,
-                    "source_url": url,
-                    "is_spotify": True,
-                    "spotify_note": f"Spotify session cookie (sp_dc) blocked by Spotify security. Please try again later or check if your cookie is valid. Your sp_dc is stored locally and not sent to any server. Error: {str(e)[:200]}",
-                    "spotify_tracks_found": 0,
-                    "spotify_tracks_extracted": 0,
-                    "manual_input_required": True,  # Signal frontend to show manual track input
-                }
-            elif not self.settings.spotify_sp_dc:
-                # Final fallback: return empty items with a special note so frontend can show manual input
-                return {
-                    "kind": "playlist",
-                    "playlist_id": sp_id,
-                    "playlist_title": playlist_name,
-                    "title": playlist_name,
-                    "playlist_count": 0,
-                    "playlist_items": [],
-                    "thumbnail_url": None,
-                    "channel": None,
-                    "source_url": url,
-                    "is_spotify": True,
-                    "spotify_note": f"Spotify session cookie (sp_dc) not configured. Please add your Spotify session cookie (sp_dc) in Settings to access playlist tracks. Error: {str(e)[:200]}",
-                    "spotify_tracks_found": 0,
-                    "spotify_tracks_extracted": 0,
-                    "manual_input_required": True,  # Signal frontend to show manual track input
-                }
-            else:
-                # Final fallback: return empty items with a special note so frontend can show manual input
-                return {
-                    "kind": "playlist",
-                    "playlist_id": sp_id,
-                    "playlist_title": playlist_name,
-                    "title": playlist_name,
-                    "playlist_count": 0,
-                    "playlist_items": [],
-                    "thumbnail_url": None,
-                    "channel": None,
-                    "source_url": url,
-                    "is_spotify": True,
-                    "spotify_note": f"Spotify playlist track extraction not available without authentication. Please provide a YouTube playlist link or add your Spotify session cookie (sp_dc) in Settings. Error: {str(e)[:200]}",
-                    "spotify_tracks_found": 0,
-                    "spotify_tracks_extracted": 0,
-                    "manual_input_required": True,  # Signal frontend to show manual track input
-                }
+            return None, waf_blocked
 
     def _extract_spotify_playlist_tracks_public(self, playlist_id: str) -> list[dict] | None:
         """Extract Spotify playlist tracks from public sources without authentication.

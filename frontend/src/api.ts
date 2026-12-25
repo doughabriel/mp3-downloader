@@ -41,7 +41,10 @@ export interface Preview {
   source_url?: string | null
   youtube_alternatives?: YoutubeAlternative[] | null
   spotify_metadata?: string | null
+  spotify_note?: string | null
   manual_input_required?: boolean
+  /** False when the real playlist name couldn't be recovered (oEmbed/og blocked). */
+  title_available?: boolean
   // Playlist-only fields
   playlist_title?: string | null
   playlist_count?: number | null
@@ -154,6 +157,24 @@ export async function convertPlaylist(
     bitrate_kbps: bitrateKbps,
     clean_title: cleanTitle,
     track_indexes: trackIndexes,
+  })
+}
+
+// Start a playlist job from user-pasted tracks (Spotify fallback).
+// The backend parses the text, matches each track on YouTube, then queues the job.
+export async function convertPlaylistManual(
+  sourceUrl: string,
+  bitrateKbps: string,
+  cleanTitle: boolean,
+  manualTracks: string,
+  playlistTitle?: string,
+): Promise<{ ok: true; job_id: string; tracks: number } | { ok: false; error_code: string; error_message: string }> {
+  return post('/api/playlist/convert-manual', {
+    source_url: sourceUrl,
+    playlist_title: playlistTitle,
+    bitrate_kbps: bitrateKbps,
+    clean_title: cleanTitle,
+    manual_tracks: manualTracks,
   })
 }
 

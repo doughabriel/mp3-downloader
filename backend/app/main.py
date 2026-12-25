@@ -36,7 +36,7 @@ from .config import Settings
 from .http import content_disposition_attachment
 from .logging_setup import configure_logging, get_logger
 from .media import ErrorCode, Job, MediaEngine, MediaError, PlaylistJob
-from .models import AnalyzeRequest, ConvertRequest, PlaylistConvertRequest
+from .models import AnalyzeRequest, ConvertRequest, PlaylistConvertRequest, ManualPlaylistConvertRequest
 from .admin import AdminAuth
 from .updater import YtDlpUpdater
 from .settings_store import SettingsStore, DesktopSettings
@@ -297,6 +297,46 @@ async def playlist_convert(request: Request, payload: PlaylistConvertRequest) ->
 
     pjob = engine.create_playlist_job(
         payload.url, payload.bitrate_kbps, payload.clean_title, preview, indexes
+    )
+    asyncio.create_task(engine.run_playlist(pjob))
+    return {"ok": True, "job_id": pjob.job_id, "tracks": len(pjob.tracks)}
+
+
+@app.post("/api/playlist/convert-manual")
+async def playlist_convert_manual(request: Request, payload: ManualPlaylistConvertRequest) -> dict:
+    """Start a playlist job from user-pasted tracks (Spotify fallback).
+
+    The pasted text is parsed, each track is matched to a YouTube video via the
+    YouTube matching algorithm, and a normal playlist job is created from the
+    resulting items. No Spotify extraction happens — the user supplies the list.
+    """
+    _guard_rate_limit(request, "playlist-convert")
+    items = await asyncio.to_thread(
+        engine.build_manual_playlist_items, payload.manual_tracks,
+    )
+    if not items:
+        return JSONResponse(
+            {"ok": False, "error_code": "no_tracks_selected",
+             "error_message": "Nessuna traccia valida: incolla brani nel formato "
+                              "'Artista - Titolo | 3:42', CSV o JSON."},
+        )
+
+    # Build a preview-style dict that create_playlist_job expects.
+    preview = {
+        "kind": "playlist",
+        "playlist_id": None,
+        "playlist_title": payload.playlist_title,
+        "title": payload.playlist_title,
+        "playlist_count": len(items),
+        "playlist_items": items,
+        "source_url": payload.source_url,
+        "is_spotify": True,
+        # Manual tracks: YouTube matching was already applied per-track above,
+        # so the job downloads the matched YouTube URL directly.
+    }
+
+    pjob = engine.create_playlist_job(
+        payload.source_url, payload.bitrate_kbps, payload.clean_title, preview, None
     )
     asyncio.create_task(engine.run_playlist(pjob))
     return {"ok": True, "job_id": pjob.job_id, "tracks": len(pjob.tracks)}

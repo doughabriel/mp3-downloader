@@ -220,6 +220,40 @@ def _extract_spotify_playlist_info(url: str) -> dict | None:
         return None
 
 
+def _fetch_spotify_playlist_title(playlist_id: str) -> str | None:
+    """Best-effort fetch of the REAL playlist title, without auth.
+
+    Tries the public oEmbed endpoint first, then the page's og:title meta
+    tag. Returns None when neither is reachable (Spotify WAF / 404).
+    """
+    if not playlist_id:
+        return None
+    # 1. oEmbed — public, no auth needed
+    try:
+        oembed_url = f"https://open.spotify.com/oembed?url=https://open.spotify.com/playlist/{playlist_id}"
+        req = urllib.request.Request(oembed_url, headers={"User-Agent": _USER_AGENT})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            data = json.loads(resp.read().decode())
+        t = (data.get("title") or "").strip()
+        if t:
+            log.info("spotify oEmbed title for %s: %s", playlist_id, t)
+            return t
+    except Exception as e:
+        log.warning("spotify oEmbed title fetch failed for %s: %s", playlist_id, e)
+    # 2. og:title from the public page (often works even when oEmbed 404s)
+    try:
+        page_url = f"https://open.spotify.com/playlist/{playlist_id}"
+        req = urllib.request.Request(page_url, headers={"User-Agent": _USER_AGENT})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            html = resp.read().decode("utf-8", errors="ignore")
+        m = re.search(r'<meta property="og:title" content="([^"]+)"', html, re.IGNORECASE)
+        if m:
+            return m.group(1).strip()
+    except Exception as e:
+        log.warning("spotify og:title scrape failed for %s: %s", playlist_id, e)
+    return None
+
+
 def _scrape_spotify_playlist_page(url: str) -> tuple[str, list[dict]] | None:
     """Scrape the public Spotify playlist page for track IDs and titles.
 
@@ -861,7 +895,12 @@ class MediaEngine:
                     # For playlists, we don't do YouTube search - go straight to extraction
                     if spotify_info:
                         sp_name = (spotify_info.get("title") or "").strip()
+                        # Best-effort real title via oEmbed/og:title (no auth required);
+                        # the ID placeholder must never be presented as the real name.
+                        if not sp_name and sp_id:
+                            sp_name = _fetch_spotify_playlist_title(sp_id)
                         playlist_name = sp_name or (f"Spotify playlist {sp_id}" if sp_id else "Spotify playlist")
+                        title_available = bool(sp_name)
 
                         # Try to extract real Spotify tracks using authentication/cookies
                         real_tracks = None
@@ -946,6 +985,7 @@ class MediaEngine:
                                     "spotify_tracks_found": 0,
                                     "spotify_tracks_extracted": 0,
                                     "manual_input_required": True,  # Signal frontend to show manual track input
+                                    "title_available": title_available,  # False -> UI must warn title/tracklist is inaccessible
                                 }
                 else:
                     spotify_info = _extract_spotify_track_info(url)
@@ -2165,6 +2205,38 @@ class MediaEngine:
         except Exception as e:
             log.warning("YouTube search failed for %s: %s", search_query, e)
         return None
+
+    def build_manual_playlist_items(
+        self, manual_text: str, limit_items: int = 500,
+    ) -> list[dict[str, Any]]:
+        """Parse user-pasted manual tracks and match each to a YouTube video.
+
+        Reuses ``parse_manual_tracks`` (text/CSV/JSON) +
+        ``search_youtube_for_tracks`` (title/artist + duration scoring).
+        Returns playlist-style items ready for ``create_playlist_job``.
+        """
+        parsed = parse_manual_tracks(manual_text)
+        if not parsed:
+            return []
+        matched = search_youtube_for_tracks(parsed)
+        items: list[dict[str, Any]] = []
+        for i, track in enumerate(matched[:limit_items]):
+            best = track.get("best_match") or {}
+            vid = best.get("video_id")
+            dur = best.get("duration_seconds")
+            if dur is None and track.get("duration_ms"):
+                dur = track["duration_ms"] // 1000
+            items.append({
+                "index": i + 1,
+                "video_id": vid,
+                "title": track.get("title") or best.get("title"),
+                "channel": track.get("artist") or best.get("channel"),
+                "duration_seconds": dur,
+                "thumbnail_url": best.get("thumbnail_url"),
+                "url": f"https://www.youtube.com/watch?v={vid}" if vid else None,
+                "youtube_alternatives": track.get("youtube_alternatives"),
+            })
+        return items
 
     # -- error classification -------------------------------------------------
     @staticmethod

@@ -11,6 +11,7 @@ import {
 } from './components/JobQueue'
 import { PlaylistPreview } from './components/PlaylistPreview'
 import { PlaylistJobPanel } from './components/PlaylistJobPanel'
+import { ManualTrackInput } from './components/ManualTrackInput'
 import { HistoryPanel } from './components/HistoryPanel'
 import { SettingsPanel } from './components/SettingsPanel'
 import {
@@ -58,7 +59,6 @@ export default function App() {
   const [preview, setPreview] = useState<PreviewData | null>(null)
   const [analyzing, setAnalyzing] = useState(false)
   const [previewError, setPreviewError] = useState<string | null>(null)
-  const [manualInputRequired, setManualInputRequired] = useState(false)
 
   // ---- conversion options ----
   const [bitrate, setBitrate] = useState('192')
@@ -129,12 +129,6 @@ export default function App() {
             setSelected(
               new Set(res.preview.playlist_items.map((it) => it.index)),
             )
-          }
-          // If Spotify playlist requires manual input, show the manual input area
-          if (res.preview.kind === 'playlist' && res.preview.manual_input_required) {
-            setPlaylistJobs([]) // Clear any existing playlist jobs
-            setPreviewError(null) // Clear any error messages
-            setManualInputRequired(true) // Auto-open manual input panel
           }
         } else {
           setPreviewError(formatError('it', res.error_code, res.error_message))
@@ -244,6 +238,21 @@ export default function App() {
     [preview, url, bitrate, cleanTitle],
   )
 
+  // Called when the user submits the manual track list and a job is started.
+  // Register it as a running playlist job and clear the preview so the
+  // ManualTrackInput panel is replaced by the live PlaylistJobPanel.
+  const onManualConverted = useCallback(
+    (jobId: string, title: string, _trackCount: number) => {
+      setPlaylistJobs((prev) => [
+        { job_id: jobId, title: title || t('spotify_playlist') },
+        ...prev,
+      ])
+      setPreview(null)
+      setPreviewError(null)
+    },
+    [t],
+  )
+
   const onJobFinished = useCallback(
     (info: JobFinishedInfo) => {
       if (info.state === 'done' && info.result) {
@@ -331,6 +340,13 @@ export default function App() {
   )
 
   const isPlaylist = preview?.kind === 'playlist'
+  // Spotify playlist whose tracks couldn't be extracted (WAF / no cookie / 404).
+  // Auto-open the manual-input panel when the backend flags it, OR when a
+  // Spotify playlist came back with zero tracks. Never hidden behind a toggle.
+  const needsManualInput =
+    isPlaylist &&
+    ((preview?.manual_input_required === true) ||
+      (preview?.is_spotify === true && (preview?.playlist_items?.length ?? 0) === 0))
 
   return (
     <div className="min-h-screen bg-slate-900 text-slate-100">
@@ -342,42 +358,57 @@ export default function App() {
 
           {isPlaylist && preview?.playlist_items ? (
             <>
-              <PlaylistPreview
-                title={preview.playlist_title ?? preview.title ?? 'Playlist'}
-                items={preview.playlist_items}
-                cover={preview.thumbnail_url ?? null}
-                channel={preview.channel ?? null}
-                selected={selected}
-                onToggle={(i) =>
-                  setSelected((prev) => {
-                    const next = new Set(prev)
-                    if (next.has(i)) next.delete(i)
-                    else next.add(i)
-                    return next
-                  })
-                }
-                onToggleAll={(select) =>
-                  setSelected(
-                    select
-                      ? new Set(preview.playlist_items!.map((it) => it.index))
-                      : new Set(),
-                  )
-                }
-                scope={scope}
-                onScopeChange={setScope}
-                cleanTitle={cleanTitle}
-              />
+              {needsManualInput && preview ? (
+                // 0 tracks / WAF-blocked Spotify playlist: the panel opens by
+                // itself (no toggle to find) and Convert stays disabled above
+                // until the user pastes tracks.
+                <ManualTrackInput
+                  sourceUrl={url}
+                  preview={preview}
+                  bitrate={bitrate}
+                  cleanTitle={cleanTitle}
+                  onConverted={onManualConverted}
+                />
+              ) : (
+                <>
+                  <PlaylistPreview
+                    title={preview.playlist_title ?? preview.title ?? 'Playlist'}
+                    items={preview.playlist_items}
+                    cover={preview.thumbnail_url ?? null}
+                    channel={preview.channel ?? null}
+                    selected={selected}
+                    onToggle={(i) =>
+                      setSelected((prev) => {
+                        const next = new Set(prev)
+                        if (next.has(i)) next.delete(i)
+                        else next.add(i)
+                        return next
+                      })
+                    }
+                    onToggleAll={(select) =>
+                      setSelected(
+                        select
+                          ? new Set(preview.playlist_items!.map((it) => it.index))
+                          : new Set(),
+                      )
+                    }
+                    scope={scope}
+                    onScopeChange={setScope}
+                    cleanTitle={cleanTitle}
+                  />
 
-              <ConvertOptions
-                bitrate={bitrate}
-                onBitrateChange={setBitrate}
-                cleanTitle={cleanTitle}
-                onCleanTitleChange={setCleanTitle}
-                onConvert={() => void convertSelectedPlaylist(scope === 'selected' ? Array.from(selected) : null)}
-                canConvert={preview.manual_input_required ? false : (scope === 'all' || selected.size > 0)}
-                isConverting={busy}
-                durationSeconds={totalDurationSeconds}
-              />
+                  <ConvertOptions
+                    bitrate={bitrate}
+                    onBitrateChange={setBitrate}
+                    cleanTitle={cleanTitle}
+                    onCleanTitleChange={setCleanTitle}
+                    onConvert={() => void convertSelectedPlaylist(scope === 'selected' ? Array.from(selected) : null)}
+                    canConvert={preview.manual_input_required ? false : (scope === 'all' || selected.size > 0)}
+                    isConverting={busy}
+                    durationSeconds={totalDurationSeconds}
+                  />
+                </>
+              )}
             </>
           ) : (
             <>
@@ -413,9 +444,6 @@ export default function App() {
               playlistTitle={pj.title}
               onToast={showToast}
               onComplete={(state) => handlePlaylistComplete(state, pj.title)}
-              showManualInput={Boolean(manualInputRequired || (preview?.kind === 'playlist' && preview.manual_input_required))}
-              onManualInputClose={() => setManualInputRequired(false)}
-              onTracksPasted={() => {}}
             />
           ))}
 

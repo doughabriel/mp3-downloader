@@ -118,3 +118,75 @@ def test_analyze_spotify_playlist_manual_input_required_on_blocked(engine):
                 assert result["playlist_count"] == 0
                 assert result["playlist_items"] == []
                 assert "Spotify session cookie" in result["spotify_note"]
+
+def test_analyze_spotify_playlist_title_available_flags(engine):
+    """Regression: when the real title cannot be recovered (oEmbed/og blocked),
+    the payload must carry title_available: False so the UI shows an explicit
+    warning instead of presenting the ID as the name."""
+    import asyncio
+
+    with patch('app.validate.validate_and_parse') as mock_validate:
+        mock_url = MagicMock()
+        mock_url.is_spotify = True
+        mock_url.spotify_type = "playlist"
+        mock_url.playlist_id = "test_playlist_id"
+        mock_validate.return_value = mock_url
+
+        with patch('app.media._extract_spotify_playlist_info') as mock_info, \
+             patch('app.media._fetch_spotify_playlist_title', return_value=None) as mock_title:
+            mock_info.return_value = {"type": "playlist", "spotify_id": "test_playlist_id", "title": ""}
+            engine.cookies.enabled = False
+            with patch.object(engine, '_extract_spotify_playlist_tracks', return_value=(None, False)), \
+                 patch.object(engine, '_extract_spotify_playlist_tracks_public', return_value=None):
+                result = asyncio.run(engine.analyze("https://open.spotify.com/playlist/test_playlist_id"))
+                # Real name unreachable -> explicit flag for the UI warning
+                assert result["title_available"] is False
+                assert "test_playlist_id" in result["playlist_title"]
+
+            # When oEmbed/og return a real name, the flag must be True
+            mock_title.return_value = "Real Playlist Name"
+            result = asyncio.run(engine.analyze("https://open.spotify.com/playlist/test_playlist_id"))
+            assert result["title_available"] is True
+            assert result["playlist_title"] == "Real Playlist Name"
+
+def test_fetch_spotify_playlist_title_oembed(engine):
+    """_fetch_spotify_playlist_title: oEmbed title wins, None on failure."""
+    import json as _json
+    from unittest.mock import MagicMock
+    from app import media as media_mod
+
+    payload = _json.dumps({"title": "My Mix", "author_name": "me", "thumbnail_url": "https://x/y.jpg"}).encode()
+    fake_resp = MagicMock()
+    fake_resp.read.return_value = payload
+    fake_resp.__enter__.return_value = fake_resp
+
+    with patch('app.media.urllib.request.urlopen', return_value=fake_resp):
+        assert media_mod._fetch_spotify_playlist_title("abc") == "My Mix"
+
+    # No oEmbed + no og:title -> None (both raise)
+    import urllib.error
+    with patch('app.media.urllib.request.urlopen', side_effect=urllib.error.URLError("blocked")):
+        assert media_mod._fetch_spotify_playlist_title("abc") is None
+
+def test_build_manual_playlist_items(engine):
+    """Manual text -> parsed tracks -> YouTube-matched items (pipeline item 3)."""
+    from app.youtube_matcher import search_youtube_for_tracks as spy
+    fake_tracks = [
+        {"title": "Song A", "artist": "Artist A", "duration_ms": 200000,
+         "best_match": {"video_id": "vidA", "duration_seconds": 201, "thumbnail_url": "https://i/vidA.jpg"},
+         "youtube_alternatives": []},
+        {"title": "Song B", "artist": "Artist B", "duration_ms": 240000,
+         "best_match": {"video_id": "vidB", "duration_seconds": 242},
+         "youtube_alternatives": []},
+    ]
+    with patch('app.media.search_youtube_for_tracks', return_value=fake_tracks):
+        items = engine.build_manual_playlist_items("Artist A - Song A | 3:20\nArtist B - Song B | 4:00")
+    assert len(items) == 2
+    assert items[0]["index"] == 1
+    assert items[0]["video_id"] == "vidA"
+    assert items[0]["title"] == "Song A"
+    assert items[0]["url"] == "https://www.youtube.com/watch?v=vidA"
+    assert items[1]["duration_seconds"] == 242  # falls back to track.duration_ms//1000 when best_match has none
+
+    # Empty/invalid input -> no items
+    assert engine.build_manual_playlist_items("   ") == []

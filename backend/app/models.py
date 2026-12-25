@@ -106,3 +106,25 @@ class PlaylistConvertRequest(BaseModel):
         if v not in BITRATES:
             raise ValueError(f"bitrate_kbps must be one of {BITRATES}")
         return v
+
+
+class ManualPlaylistConvertRequest(BaseModel):
+    """Start a playlist job from user-pasted tracks (Spotify fallback path).
+
+    The pasted text is parsed ("Artist - Title | 3:42", CSV, or JSON array),
+    each track is matched to a YouTube video, and a normal playlist job is
+    created from the resulting items.
+    """
+    source_url: str = Field(..., min_length=5, max_length=2048)
+    playlist_title: str | None = Field(default=None)
+    bitrate_kbps: str = Field(default="192", description="One of 128/192/320")
+    clean_title: bool = Field(default=True)
+    manual_tracks: str = Field(..., min_length=1, max_length=20000)
+
+    @field_validator("bitrate_kbps")
+    @classmethod
+    def _bitrate(cls, v: str) -> str:
+        v = v.strip()
+        if v not in BITRATES:
+            raise ValueError(f"bitrate_kbps must be one of {BITRATES}")
+        return v

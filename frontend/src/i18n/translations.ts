@@ -186,6 +186,19 @@ const it: Dict = {
   spotify_guide_close: "Chiudi guida",
   spotify_guide_open: "Apri guida cookie",
   predicted_filename: "Nome file previsto:",
+  // ---- Spotify manual track input fallback ----
+  spotify_manual_title: "Inserisci i brani manualmente",
+  spotify_manual_hint:
+    "Il nome e la lista brani di questa playlist non sono accessibili (Spotify blocca l'accesso automatizzato). Incolla i brani qui sotto per continuare.",
+  spotify_manual_warning:
+    "⚠️ Titolo e lista brani non accessibili: usa l'inserimento manuale per continuare.",
+  spotify_manual_placeholder:
+    "Artista - Titolo | 3:42\nAltro Artista - Altro Titolo | 4:00\n(o CSV: Artista,Titolo,Durata / JSON: [{\"title\":\"…\",\"artist\":\"…\",\"duration_ms\":222000}])",
+  spotify_manual_label: "Brani (uno per riga)",
+  spotify_manual_convert: "Converti i brani manuali",
+  spotify_manual_empty: "Incolla almeno un brano nel formato indicato.",
+  spotify_manual_converting: "In accodamento…",
+  err_no_manual_tracks: "Nessuna traccia valida: controlla il formato dell'inserimento.",
 };
 
 const en: Dict = {
@@ -319,7 +332,6 @@ const en: Dict = {
   err_network_backend: "Local backend unreachable. Check that the application is running (see the log at %APPDATA%\\mp3-downloader\\tauri_startup.log).",
   err_rate_limited: "Too many requests in a short time: wait a few seconds and retry.",
   err_no_tracks_selected: "No track selected: pick at least one.",
-  err_not_a_playlist: "This link is not a playlist.",
   err_all_failed: "All tracks failed: check the per-row messages.",
   download_completed: "Downloaded: {filename} in {dir}",
   download_failed: "Download failed: {filename}",
@@ -343,6 +355,18 @@ const en: Dict = {
   spotify_session: "Spotify session cookie (sp_dc)",
   spotify_session_hint: "Optional: enable full Spotify playlist extraction (requires authentication)",
   predicted_filename: "Predicted filename:",
+  // ---- Spotify manual track input fallback ----
+  spotify_manual_title: "Enter tracks manually",
+  spotify_manual_hint:
+    "The playlist name and track list are not accessible (Spotify blocks automated access). Paste the tracks below to continue.",
+  spotify_manual_warning:
+    "⚠️ Title and track list are inaccessible: use the manual input to continue.",
+  spotify_manual_placeholder:
+    "Artist - Title | 3:42\nAnother Artist - Another Title | 4:00\n(or CSV: Artist,Title,Duration / JSON: [{\"title\":\"…\",\"artist\":\"…\",\"duration_ms\":222000}])",
+  spotify_manual_label: "Tracks (one per line)",
+  spotify_manual_convert: "Convert the manual tracks",
+  spotify_manual_empty: "Paste at least one track in the format shown.",
+  err_no_manual_tracks: "No valid tracks: check the input format.",
 
   /* Bitrate descriptions — displayed next to the selection */
   bitrate_128: "128 kbps: standard quality, good for most tracks (~1.0 MB/min)",

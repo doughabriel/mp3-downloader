@@ -1652,6 +1652,16 @@ class MediaEngine:
             track.state = "downloading"
             _update()
 
+            # Lazy YouTube match for public Spotify tracks that arrived without
+            # a video_id (discovery extracted title/artist only; real YouTube
+            # search happens here, at download time, so the preview stays fast).
+            if track.is_spotify and not track.video_id and track.title:
+                vid = self._search_youtube_for_spotify_track(f"{track.title} {track.channel or ''}")
+                if vid:
+                    track.video_id = vid
+                    track.url = f"https://www.youtube.com/watch?v={vid}"
+                    _update()
+
             if track.duration_seconds is not None and track.duration_seconds > settings.max_video_duration_seconds:
                 raise MediaError(ErrorCode.TOO_LONG, raw=f"{track.duration_seconds}s > limit")
 
@@ -2020,8 +2030,9 @@ class MediaEngine:
         3. oEmbed endpoint - limited metadata only
         4. Fallback: clear error
 
-        Returns list of track dicts with: video_id, title, artist, duration_seconds,
-        thumbnail_url, url, spotify_id. Returns None if no tracks found.
+        Returns list of track dicts with: spotify_id, title, artist, duration_seconds,
+        thumbnail_url. No YouTube video_id yet - matching happens later during preview/download.
+        Returns None if no tracks found.
         """
         try:
             import urllib.request
@@ -2077,11 +2088,6 @@ class MediaEngine:
                                         if not thumbnail_url and images:
                                             thumbnail_url = images[0].get('url')
 
-                                    # Search YouTube for this specific track
-                                    video_id = None
-                                    if title and artist:
-                                        video_id = self._search_youtube_for_spotify_track(f"{title} {artist}")
-
                                     track_dict = {
                                         "spotify_id": spotify_id,
                                         "title": title,
@@ -2089,8 +2095,6 @@ class MediaEngine:
                                         "album": album_name,
                                         "duration_seconds": duration_ms // 1000 if duration_ms else None,
                                         "thumbnail_url": thumbnail_url,
-                                        "url": f"https://www.youtube.com/watch?v={video_id}" if video_id else None,
-                                        "video_id": video_id,
                                     }
                                     all_tracks.append(track_dict)
 
@@ -2143,11 +2147,6 @@ class MediaEngine:
                                         if not thumbnail_url and images:
                                             thumbnail_url = images[0].get('url')
 
-                                    # Search YouTube for this specific track
-                                    video_id = None
-                                    if title and artist:
-                                        video_id = self._search_youtube_for_spotify_track(f"{title} {artist}")
-
                                     track_dict = {
                                         "spotify_id": spotify_id,
                                         "title": title,
@@ -2155,8 +2154,6 @@ class MediaEngine:
                                         "album": album_name,
                                         "duration_seconds": duration_ms // 1000 if duration_ms else None,
                                         "thumbnail_url": thumbnail_url,
-                                        "url": f"https://www.youtube.com/watch?v={video_id}" if video_id else None,
-                                        "video_id": video_id,
                                     }
                                     all_tracks.append(track_dict)
 
@@ -2194,6 +2191,8 @@ class MediaEngine:
                 'extract_flat': True,
                 'skip_download': True,
                 'default_search': 'ytsearch',
+                'socket_timeout': 10,
+                'retries': 2,
             }
             with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(search_query, download=False) or {}

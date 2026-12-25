@@ -971,6 +971,13 @@ class MediaEngine:
                             else:
                                 # Final fallback: return empty items with a clear error note
                                 # Do NOT force manual_input_required = True - let frontend handle error
+                                if waf_blocked:
+                                    spotify_note = "Spotify session cookie (sp_dc) is blocked by Spotify security (403). Please check if your cookie is still valid and try again."
+                                elif not self.settings.spotify_sp_dc:
+                                    spotify_note = "Spotify session cookie (sp_dc) not configured. Please add your Spotify session cookie (sp_dc) in Settings to access playlist tracks."
+                                else:
+                                    spotify_note = "Spotify session cookie (sp_dc) is expired or unauthorized (401). Please refresh your cookie in Settings."
+
                                 return {
                                     "kind": "playlist",
                                     "playlist_id": sp_id,
@@ -982,7 +989,7 @@ class MediaEngine:
                                     "channel": None,
                                     "source_url": url,
                                     "is_spotify": True,
-                                    "spotify_note": "Spotify playlist track extraction failed. Public sources (embed, page, oEmbed) and YouTube playlist search returned no tracks. For complete track list, please provide a YouTube playlist link or add your Spotify session cookie (sp_dc) in Settings.",
+                                    "spotify_note": spotify_note,
                                     "spotify_tracks_found": 0,
                                     "spotify_tracks_extracted": 0,
                                     "manual_input_required": False,  # Never force manual input in main flow
@@ -2244,10 +2251,12 @@ class MediaEngine:
                                                     "url": f"https://www.youtube.com/watch?v={vid}",
                                                 })
                                             if yt_tracks:
-                                                log.info("Found %d tracks from YouTube playlist search for Spotify playlist %s", len(yt_tracks), playlist_id)
+                                                log.info("Found %d tracks from YouTube playlist search for Spotify playlist %s (query: %s)", len(yt_tracks), playlist_id, query)
                                                 return yt_tracks
+                                    # If we got entries but no playlist, log that
+                                    log.info("YouTube search for '%s' returned %d entries but no playlist entries found", query, len(entries))
                         except Exception as e:
-                            log.warning("spotify: YouTube playlist search failed for %s: %s", query, e)
+                            log.warning("spotify: YouTube playlist search failed for %s (query: %s): %s", playlist_id, query, e)
             except Exception as e:
                 log.warning("spotify: YouTube playlist search fallback failed for %s: %s", playlist_id, e)
 

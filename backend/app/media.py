@@ -972,6 +972,37 @@ class MediaEngine:
                                     "spotify_tracks_extracted": len(items),
                                 }
                             else:
+                                # Final fallback: try YouTube search on ID and configurable fallbacks
+                                yt_tracks = self._search_youtube_for_spotify_playlist(sp_id, playlist_name or f"Spotify playlist {sp_id}")
+                                if yt_tracks:
+                                    items = []
+                                    for i, track in enumerate(yt_tracks[:500]):
+                                        items.append({
+                                            "index": i + 1,
+                                            "video_id": track.get("video_id"),
+                                            "title": track.get("title"),
+                                            "channel": track.get("artist"),
+                                            "duration_seconds": track.get("duration_seconds"),
+                                            "thumbnail_url": track.get("thumbnail_url"),
+                                            "url": track.get("url"),
+                                        })
+
+                                    return {
+                                        "kind": "playlist",
+                                        "playlist_id": sp_id,
+                                        "playlist_title": playlist_name,
+                                        "title": playlist_name,
+                                        "playlist_count": len(items),
+                                        "playlist_items": items,
+                                        "thumbnail_url": None,
+                                        "channel": None,
+                                        "source_url": url,
+                                        "is_spotify": True,
+                                        "spotify_note": None,
+                                        "spotify_tracks_found": len(yt_tracks),
+                                        "spotify_tracks_extracted": len(items),
+                                    }
+
                                 # Final fallback: return empty items with a user-friendly note
                                 # Do NOT force manual_input_required = True - let frontend handle error
                                 spotify_note = "Impossibile recuperare la playlist al momento. Prova con un link YouTube."

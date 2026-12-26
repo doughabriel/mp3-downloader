@@ -144,14 +144,65 @@ def test_analyze_spotify_playlist_title_available_flags(engine):
                  patch.object(engine, '_extract_spotify_playlist_tracks_public', return_value=None):
                 result = asyncio.run(engine.analyze("https://open.spotify.com/playlist/test_playlist_id"))
                 # Real name unreachable -> explicit flag for the UI warning
-                assert result["title_available"] is False
+                assert result.get("title_available") is False
                 assert "test_playlist_id" in result["playlist_title"]
 
             # When oEmbed/og return a real name, the flag must be True
             mock_title.return_value = "Real Playlist Name"
             result = asyncio.run(engine.analyze("https://open.spotify.com/playlist/test_playlist_id"))
-            assert result["title_available"] is True
+            assert result.get("title_available") is True
             assert result["playlist_title"] == "Real Playlist Name"
+
+def test_analyze_spotify_playlist_youtube_fallback_populates_items(engine):
+    """Regression: real title recovered + Spotify blocked (403/404) -> the
+    YouTube search fallback MUST populate playlist_items (like a YouTube
+    playlist) and must NOT return the red error note."""
+    import asyncio
+
+    fake_yt_tracks = [
+        {"spotify_id": "yt_a", "title": "Dough Song", "artist": "Artist A",
+         "album": "", "duration_seconds": 200,
+         "thumbnail_url": "https://i.ytimg.com/vi/a/hqdefault.jpg",
+         "video_id": "a", "url": "https://www.youtube.com/watch?v=a"},
+        {"spotify_id": "yt_b", "title": "More Dough", "artist": "Artist B",
+         "album": "", "duration_seconds": 250,
+         "thumbnail_url": None,
+         "video_id": "b", "url": "https://www.youtube.com/watch?v=b"},
+    ]
+    with patch('app.validate.validate_and_parse') as mock_validate:
+        mock_url = MagicMock()
+        mock_url.is_spotify = True
+        mock_url.spotify_type = "playlist"
+        mock_url.playlist_id = "36bzflyK94vil20dTCBc8Q"
+        mock_validate.return_value = mock_url
+
+        with patch('app.media._extract_spotify_playlist_info',
+                   return_value={"type": "playlist", "spotify_id": "36bzflyK94vil20dTCBc8Q", "title": "dough"}), \
+             patch('app.media._fetch_spotify_playlist_title', return_value="dough"), \
+             patch.object(engine.settings, 'spotify_sp_dc', ''), \
+             patch.object(engine, '_extract_spotify_playlist_tracks', return_value=(None, True)), \
+             patch.object(engine, '_extract_spotify_playlist_tracks_public',
+                          return_value=fake_yt_tracks) as mock_public:
+
+            result = asyncio.run(engine.analyze("https://open.spotify.com/playlist/36bzflyK94vil20dTCBc8Q"))
+
+            # The real title must be passed through to the public extractor
+            mock_public.assert_called_once_with("36bzflyK94vil20dTCBc8Q", "dough")
+
+            assert result["kind"] == "playlist"
+            assert result["playlist_title"] == "dough"
+            # The YouTube fallback populated the queue: selectable items with
+            # video_id/url, exactly like a YouTube playlist.
+            assert len(result["playlist_items"]) == 2
+            assert result["playlist_count"] == 2
+            first = result["playlist_items"][0]
+            assert first["video_id"] == "a"
+            assert first["url"] == "https://www.youtube.com/watch?v=a"
+            assert first["title"] == "Dough Song"
+            assert first["duration_seconds"] == 200
+            # No red error banner when tracks were found.
+            assert result.get("spotify_note") is None
+            assert result["manual_input_required"] is False
 
 def test_fetch_spotify_playlist_title_oembed(engine):
     """_fetch_spotify_playlist_title: oEmbed title wins, None on failure."""

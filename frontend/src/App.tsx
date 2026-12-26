@@ -380,10 +380,10 @@ export default function App() {
                     durationSeconds={totalDurationSeconds}
                   />
 
-                  {preview.manual_input_required && (
+                  {preview.spotify_note && (
                     <div className="rounded-xl border border-red-900/50 bg-red-950/20 p-4 text-center">
                       <p className="text-sm text-red-300">
-                        {preview.spotify_note || t('err_spotify_blocked')}
+                        {preview.spotify_note}
                       </p>
                     </div>
                   )}

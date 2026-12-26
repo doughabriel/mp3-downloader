@@ -969,14 +969,9 @@ class MediaEngine:
                                     "spotify_tracks_extracted": len(items),
                                 }
                             else:
-                                # Final fallback: return empty items with a clear error note
+                                # Final fallback: return empty items with a user-friendly note
                                 # Do NOT force manual_input_required = True - let frontend handle error
-                                if waf_blocked:
-                                    spotify_note = "Spotify session cookie (sp_dc) is blocked by Spotify security (403). Please check if your cookie is still valid and try again."
-                                elif not self.settings.spotify_sp_dc:
-                                    spotify_note = "Spotify session cookie (sp_dc) not configured. Please add your Spotify session cookie (sp_dc) in Settings to access playlist tracks."
-                                else:
-                                    spotify_note = "Spotify session cookie (sp_dc) is expired or unauthorized (401). Please refresh your cookie in Settings."
+                                spotify_note = "Impossibile recuperare la playlist al momento. Prova con un link YouTube."
 
                                 return {
                                     "kind": "playlist",

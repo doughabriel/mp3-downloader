@@ -77,7 +77,7 @@ def test_analyze_spotify_playlist_no_cookies_unavailable_no_ytdlp(engine):
     assert result["manual_input_required"] is False
     assert result["playlist_count"] == 0
     assert result["playlist_items"] == []
-    assert "Spotify session cookie" in result["spotify_note"] and "not configured" in result["spotify_note"]
+    assert "Impossibile recuperare la playlist" in result["spotify_note"] and "YouTube" in result["spotify_note"]
 
 def test_analyze_spotify_track_blank_search_query_unavailable(engine):
     """Regression: a blank/whitespace search_query must become a clean
@@ -121,7 +121,7 @@ def test_analyze_spotify_playlist_manual_input_required_on_blocked(engine):
                 assert result["manual_input_required"] is False
                 assert result["playlist_count"] == 0
                 assert result["playlist_items"] == []
-                assert "Spotify session cookie" in result["spotify_note"] and "blocked by Spotify security" in result["spotify_note"]
+                assert "Impossibile recuperare la playlist" in result["spotify_note"] and "YouTube" in result["spotify_note"]
 
 def test_analyze_spotify_playlist_title_available_flags(engine):
     """Regression: when the real title cannot be recovered (oEmbed/og blocked),

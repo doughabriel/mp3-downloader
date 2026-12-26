@@ -328,6 +328,13 @@ export default function App() {
   // Manual input is now hidden from the main flow.
   const needsManualInput = false
 
+  // Disable conversion if no items are present, but allow manual input if enabled
+  const canConvert = preview?.manual_input_required
+    ? false
+    : (isPlaylist
+        ? ((preview?.playlist_items?.length ?? 0) > 0 && selected.size > 0)
+        : !!preview)
+
   return (
     <div className="min-h-screen bg-slate-900 text-slate-100">
       <Header onSettingsClick={() => setShowSettings(true)} />
@@ -375,7 +382,7 @@ export default function App() {
                     cleanTitle={cleanTitle}
                     onCleanTitleChange={setCleanTitle}
                     onConvert={() => void convertSelectedPlaylist(scope === 'selected' ? Array.from(selected) : null)}
-                    canConvert={preview.manual_input_required ? false : (scope === 'all' || (preview.playlist_items?.length ?? 0) > 0 && selected.size > 0)}
+                    canConvert={canConvert}
                     isConverting={busy}
                     durationSeconds={totalDurationSeconds}
                   />

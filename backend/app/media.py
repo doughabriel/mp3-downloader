@@ -1853,10 +1853,25 @@ class MediaEngine:
                 "(KHTML, like Gecko) Chrome/125.0 Safari/537.36"
             )
 
-            # ── Step 1: Try Spotify Web API via access token ────────────────────────
+            # ── Step 1: Try Spotify Web API via Client Credentials ────────────────────────
             access_token = None
             waf_blocked = False
-            if self.settings.spotify_sp_dc:
+
+            # 1a. Spotify Web API Client Credentials (no user context, public playlists only)
+            if self.settings.spotify_client_id and self.settings.spotify_client_secret:
+                try:
+                    from .spotify import get_spotify_client_credentials_token
+                    access_token = get_spotify_client_credentials_token(
+                        self.settings.spotify_client_id,
+                        self.settings.spotify_client_secret
+                    )
+                    if access_token:
+                        log.info("spotify: got access token via Client Credentials for playlist %s", playlist_id)
+                except Exception as e:
+                    log.warning("spotify: Client Credentials token failed for %s: %s", playlist_id, e)
+
+            # 1b. Spotify Web API via sp_dc cookie (user context, private playlists)
+            if not access_token and self.settings.spotify_sp_dc:
                 from .spotify import get_spotify_access_token
                 access_token = get_spotify_access_token(self.settings.spotify_sp_dc)
                 if access_token:
@@ -1865,7 +1880,7 @@ class MediaEngine:
                     # Check if the failure was due to 403 WAF block
                     waf_blocked = True
                     log.warning("spotify: sp_dc cookie blocked by Spotify WAF (403) for playlist %s", playlist_id)
-            else:
+            elif not access_token:
                 log.info("spotify: no sp_dc cookie configured, skipping API path")
 
             if access_token:
@@ -2203,7 +2218,18 @@ class MediaEngine:
                         data = json.loads(response.read().decode())
                         playlist_title = (data.get('title') or '').strip()
                 except Exception:
-                    pass
+                    # Fallback: try og:title from public page (often works when oEmbed 404s)
+                    try:
+                        page_url = f"https://open.spotify.com/playlist/{playlist_id}"
+                        req = urllib.request.Request(page_url, headers={'User-Agent': _USER_AGENT})
+                        with urllib.request.urlopen(req, timeout=10) as response:
+                            html = response.read().decode('utf-8', errors='ignore')
+                        m = re.search(r'<meta property="og:title" content="([^"]+)"', html, re.IGNORECASE)
+                        if m:
+                            playlist_title = m.group(1).strip()
+                            log.info("spotify: og:title found for %s: %s", playlist_id, playlist_title)
+                    except Exception:
+                        pass
 
                 if playlist_title:
                     # Search YouTube for the playlist (e.g., "Spotify playlist name")
@@ -2211,6 +2237,13 @@ class MediaEngine:
                         f"{playlist_title} spotify playlist",
                         f"{playlist_title} playlist",
                     ]
+                else:
+                    # Fallback: try searching for the playlist ID itself
+                    search_queries = [
+                        f"spotify playlist {playlist_id}",
+                        f"spotify {playlist_id}",
+                    ]
+                    log.info("spotify: no title found for playlist %s, trying YouTube search with ID", playlist_id)
 
                     for query in search_queries:
                         search_query = f"ytsearch5:{quote_plus(query)}"

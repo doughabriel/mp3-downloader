@@ -366,6 +366,45 @@ def get_spotify_access_token(sp_dc: str) -> Optional[str]:
         return None
 
 
+def get_spotify_client_credentials_token(client_id: str, client_secret: str) -> Optional[str]:
+    """Get Spotify access token using Client Credentials flow.
+
+    This is the official Spotify Web API authentication method for server-to-server
+    requests. It works for public playlists and doesn't require user authentication.
+    """
+    try:
+        import base64
+        import urllib.request
+        import urllib.error
+        import urllib.parse
+
+        # Spotify Accounts API token endpoint
+        token_url = "https://accounts.spotify.com/api/token"
+
+        # Base64 encode client_id:client_secret
+        credentials = f"{client_id}:{client_secret}"
+        encoded_credentials = base64.b64encode(credentials.encode()).decode()
+
+        headers = {
+            'Authorization': f'Basic {encoded_credentials}',
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'User-Agent': _USER_AGENT,
+        }
+
+        data = urllib.parse.urlencode({'grant_type': 'client_credentials'}).encode()
+
+        req = urllib.request.Request(token_url, data=data, headers=headers)
+        with urllib.request.urlopen(req, timeout=15) as response:
+            data = json.loads(response.read().decode())
+            return data.get('access_token')
+    except urllib.error.HTTPError as e:
+        log.warning("spotify: client credentials HTTP error %s: %s", e.code, e)
+        return None
+    except Exception as e:
+        log.warning("spotify: failed to get client credentials token: %s", e)
+        return None
+
+
 def get_spotify_playlist_tracks(playlist_id: str, access_token: str) -> List[Dict[str, Any]]:
     """Get all tracks from a Spotify playlist using the Web API.
 

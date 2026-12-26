@@ -972,40 +972,9 @@ class MediaEngine:
                                     "spotify_tracks_extracted": len(items),
                                 }
                             else:
-                                # Final fallback: try YouTube search on ID and configurable fallbacks
-                                yt_tracks = self._search_youtube_for_spotify_playlist(sp_id, playlist_name or f"Spotify playlist {sp_id}")
-                                if yt_tracks:
-                                    items = []
-                                    for i, track in enumerate(yt_tracks[:500]):
-                                        items.append({
-                                            "index": i + 1,
-                                            "video_id": track.get("video_id"),
-                                            "title": track.get("title"),
-                                            "channel": track.get("artist"),
-                                            "duration_seconds": track.get("duration_seconds"),
-                                            "thumbnail_url": track.get("thumbnail_url"),
-                                            "url": track.get("url"),
-                                        })
-
-                                    return {
-                                        "kind": "playlist",
-                                        "playlist_id": sp_id,
-                                        "playlist_title": playlist_name,
-                                        "title": playlist_name,
-                                        "playlist_count": len(items),
-                                        "playlist_items": items,
-                                        "thumbnail_url": None,
-                                        "channel": None,
-                                        "source_url": url,
-                                        "is_spotify": True,
-                                        "spotify_note": None,
-                                        "spotify_tracks_found": len(yt_tracks),
-                                        "spotify_tracks_extracted": len(items),
-                                    }
-
                                 # Final fallback: return empty items with a user-friendly note
                                 # Do NOT force manual_input_required = True - let frontend handle error
-                                spotify_note = "Impossibile recuperare la playlist al momento. Prova con un link YouTube."
+                                spotify_note = "Impossibile leggere questa playlist Spotify: verifica che sia pubblica oppure usa un link YouTube."
 
                                 return {
                                     "kind": "playlist",
@@ -2235,81 +2204,6 @@ class MediaEngine:
                     # We can't extract tracks from oEmbed alone
             except Exception as e:
                 log.warning("spotify: oEmbed failed for %s: %s", playlist_id, e)
-
-            # 4. Fallback: YouTube video search (best-effort public resolver).
-            # The title is passed in from analyze() when known; otherwise we try
-            # oEmbed, then og:title from the public page. Short/ambiguous titles
-            # (e.g. "dough") get a "spotify playlist" qualifier appended so the
-            # search returns the mirrored playlist's songs, not random matches.
-            try:
-                if not playlist_title:
-                    try:
-                        oembed_url = f"https://open.spotify.com/oembed?url=https://open.spotify.com/playlist/{playlist_id}"
-                        req = urllib.request.Request(oembed_url, headers={'User-Agent': _USER_AGENT})
-                        with urllib.request.urlopen(req, timeout=10) as response:
-                            data = json.loads(response.read().decode())
-                            playlist_title = (data.get('title') or '').strip() or None
-                    except Exception:
-                        try:
-                            page_url = f"https://open.spotify.com/playlist/{playlist_id}"
-                            req = urllib.request.Request(page_url, headers={'User-Agent': _USER_AGENT})
-                            with urllib.request.urlopen(req, timeout=10) as response:
-                                html = response.read().decode('utf-8', errors='ignore')
-                            m = re.search(r'<meta property="og:title" content="([^"]+)"', html, re.IGNORECASE)
-                            if m:
-                                playlist_title = m.group(1).strip()
-                        except Exception:
-                            pass
-
-                query = playlist_title or f"spotify playlist {playlist_id}"
-                if not playlist_title:
-                    log.info("spotify: no title found for playlist %s, searching YouTube by ID", playlist_id)
-                elif len(playlist_title) < 12:
-                    # Short titles are ambiguous on YouTube: qualify them
-                    query = f"{playlist_title} spotify playlist"
-                log.info("spotify: YouTube fallback search for playlist %s, query: %r", playlist_id, query)
-
-                seen: set[str] = set()
-                yt_tracks = []
-                for q in ({query, f"{query} playlist"} if len(playlist_title or "") >= 12 else {query}):
-                    search_query = f"ytsearch30:{quote_plus(q)}"
-                    opts = {
-                        "quiet": True,
-                        "no_warnings": True,
-                        "extract_flat": True,
-                        "socket_timeout": 15,
-                        "retries": 2,
-                    }
-                    try:
-                        with yt_dlp.YoutubeDL(opts) as ydl:
-                            info = ydl.extract_info(search_query, download=False) or {}
-                        raw_entries = [e for e in (info.get("entries") or []) if e and e.get("id")]
-                        log.info("spotify: YouTube search %r -> %d raw results", q, len(raw_entries))
-                        for entry in raw_entries:
-                            vid = entry.get("id")
-                            t = (entry.get("title") or "").strip()
-                            if not t or vid in seen:
-                                continue
-                            seen.add(vid)
-                            thumbnails = entry.get("thumbnails") or []
-                            yt_tracks.append({
-                                "spotify_id": f"yt_{vid}",
-                                "title": t,
-                                "artist": entry.get("uploader") or entry.get("channel") or "",
-                                "album": "",
-                                "duration_seconds": entry.get("duration"),
-                                "thumbnail_url": thumbnails[0].get("url") if thumbnails else None,
-                                "video_id": vid,
-                                "url": f"https://www.youtube.com/watch?v={vid}",
-                            })
-                    except Exception as e:
-                        log.warning("spotify: YouTube search failed for %s (query: %s): %s", playlist_id, q, e)
-
-                if yt_tracks:
-                    log.info("Found %d tracks from YouTube search for Spotify playlist %s (query: %s)", len(yt_tracks), playlist_id, q)
-                    return yt_tracks
-            except Exception as e:
-                log.warning("spotify: YouTube search fallback failed for %s: %s", playlist_id, e)
 
             log.info("No tracks found from public Spotify sources for playlist %s", playlist_id)
             return None

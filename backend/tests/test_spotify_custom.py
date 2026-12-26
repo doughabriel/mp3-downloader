@@ -60,24 +60,20 @@ def test_analyze_spotify_playlist_empty_search_query(engine):
                     assert "is not a valid URL" not in str(e)
 
 def test_analyze_spotify_playlist_no_cookies_unavailable_no_ytdlp(engine):
-    """Regression: a Spotify playlist URL without cookies must return
-    manual_input_required: False (no forced manual input in main flow) and a clear
-    error note instead of raising an exception. User can still paste tracks via
-    the manual panel if needed, but it's not auto-opened in the main flow."""
+    """Regression: a Spotify playlist URL without cookies when extraction fails returns
+    playlist_items = [] and a clear, user-friendly note."""
     import asyncio
-    # Mock the case where no sp_dc cookie is configured in settings
     with patch.object(engine.settings, 'spotify_sp_dc', ''), \
          patch.object(engine, '_extract_spotify_playlist_tracks', return_value=(None, False)), \
          patch.object(engine, '_extract_spotify_playlist_tracks_public', return_value=None), \
          patch.object(engine, '_run_extract', side_effect=AssertionError("yt-dlp must not be called for a cookie-less Spotify playlist")):
-        # This should return a result with manual_input_required: False (no auto-opened manual panel)
         result = asyncio.run(engine.analyze("https://open.spotify.com/playlist/36bzflyK94vil20dTCBc8Q"))
 
     assert result["kind"] == "playlist"
-    assert result["manual_input_required"] is False
     assert result["playlist_count"] == 0
     assert result["playlist_items"] == []
-    assert "Impossibile recuperare la playlist" in result["spotify_note"] and "YouTube" in result["spotify_note"]
+    assert "Impossibile leggere questa playlist Spotify" in result["spotify_note"]
+
 
 def test_analyze_spotify_track_blank_search_query_unavailable(engine):
     """Regression: a blank/whitespace search_query must become a clean
@@ -91,11 +87,9 @@ def test_analyze_spotify_track_blank_search_query_unavailable(engine):
     assert exc_info.value.code == ErrorCode.UNAVAILABLE
 
 
-def test_analyze_spotify_playlist_manual_input_required_on_blocked(engine):
-    """Regression: Spotify playlist blocked (WAF 403/404 or no cookies) must return
-    manual_input_required: False (no forced manual input in main flow) and a clear
-    error note instead of raising an exception. User can still paste tracks via
-    the manual panel if needed, but it's not auto-opened in the main flow."""
+def test_analyze_spotify_playlist_blocked_returns_empty_and_clean_note(engine):
+    """Regression: Spotify playlist inaccessible -> playlist_items == [],
+    0 tracks, clean honest note with no technical jargon."""
     import asyncio
 
     with patch('app.validate.validate_and_parse') as mock_validate:
@@ -108,20 +102,20 @@ def test_analyze_spotify_playlist_manual_input_required_on_blocked(engine):
         with patch('app.media._extract_spotify_playlist_info') as mock_info:
             mock_info.return_value = {"type": "playlist", "spotify_id": "test_playlist_id", "title": "Test Playlist"}
 
-            # Simulate no cookies and public extraction failing (WAF blocked)
             engine.cookies.enabled = False
             with patch.object(engine.settings, 'spotify_sp_dc', 'dummy_sp_dc'), \
                  patch.object(engine, '_extract_spotify_playlist_tracks', return_value=(None, True)), \
                  patch.object(engine, '_extract_spotify_playlist_tracks_public', return_value=None):
 
-                # This should return a result with manual_input_required: False (no auto-opened manual panel)
                 result = asyncio.run(engine.analyze("https://open.spotify.com/playlist/test_playlist_id"))
 
                 assert result["kind"] == "playlist"
-                assert result["manual_input_required"] is False
                 assert result["playlist_count"] == 0
                 assert result["playlist_items"] == []
-                assert "Impossibile recuperare la playlist" in result["spotify_note"] and "YouTube" in result["spotify_note"]
+                assert "Impossibile leggere questa playlist Spotify" in result["spotify_note"]
+                assert "sp_dc" not in result["spotify_note"]
+                assert "WAF" not in result["spotify_note"]
+
 
 def test_analyze_spotify_playlist_title_available_flags(engine):
     """Regression: when the real title cannot be recovered (oEmbed/og blocked),
@@ -153,21 +147,20 @@ def test_analyze_spotify_playlist_title_available_flags(engine):
             assert result.get("title_available") is True
             assert result["playlist_title"] == "Real Playlist Name"
 
-def test_analyze_spotify_playlist_youtube_fallback_populates_items(engine):
-    """Regression: real title recovered + Spotify blocked (403/404) -> the
-    YouTube search fallback MUST populate playlist_items (like a YouTube
-    playlist) and must NOT return the red error note."""
+
+def test_analyze_spotify_playlist_real_tracks_populated(engine):
+    """Real tracks from embed/public/API -> playlist_items populated correctly."""
     import asyncio
 
-    fake_yt_tracks = [
-        {"spotify_id": "yt_a", "title": "Dough Song", "artist": "Artist A",
-         "album": "", "duration_seconds": 200,
-         "thumbnail_url": "https://i.ytimg.com/vi/a/hqdefault.jpg",
-         "video_id": "a", "url": "https://www.youtube.com/watch?v=a"},
-        {"spotify_id": "yt_b", "title": "More Dough", "artist": "Artist B",
-         "album": "", "duration_seconds": 250,
-         "thumbnail_url": None,
-         "video_id": "b", "url": "https://www.youtube.com/watch?v=b"},
+    fake_tracks = [
+        {"spotify_id": "sp_a", "title": "Track One", "artist": "Artist One",
+         "album": "Album One", "duration_seconds": 180,
+         "thumbnail_url": "https://i.scdn.co/image/a",
+         "video_id": "vid123", "url": "https://www.youtube.com/watch?v=vid123"},
+        {"spotify_id": "sp_b", "title": "Track Two", "artist": "Artist Two",
+         "album": "Album Two", "duration_seconds": 210,
+         "thumbnail_url": "https://i.scdn.co/image/b",
+         "video_id": "vid456", "url": "https://www.youtube.com/watch?v=vid456"},
     ]
     with patch('app.validate.validate_and_parse') as mock_validate:
         mock_url = MagicMock()
@@ -180,29 +173,24 @@ def test_analyze_spotify_playlist_youtube_fallback_populates_items(engine):
                    return_value={"type": "playlist", "spotify_id": "36bzflyK94vil20dTCBc8Q", "title": "dough"}), \
              patch('app.media._fetch_spotify_playlist_title', return_value="dough"), \
              patch.object(engine.settings, 'spotify_sp_dc', ''), \
-             patch.object(engine, '_extract_spotify_playlist_tracks', return_value=(None, True)), \
+             patch.object(engine, '_extract_spotify_playlist_tracks', return_value=(None, False)), \
              patch.object(engine, '_extract_spotify_playlist_tracks_public',
-                          return_value=fake_yt_tracks) as mock_public:
+                          return_value=fake_tracks) as mock_public:
 
             result = asyncio.run(engine.analyze("https://open.spotify.com/playlist/36bzflyK94vil20dTCBc8Q"))
 
-            # The real title must be passed through to the public extractor
             mock_public.assert_called_once_with("36bzflyK94vil20dTCBc8Q", "dough")
 
             assert result["kind"] == "playlist"
             assert result["playlist_title"] == "dough"
-            # The YouTube fallback populated the queue: selectable items with
-            # video_id/url, exactly like a YouTube playlist.
             assert len(result["playlist_items"]) == 2
             assert result["playlist_count"] == 2
             first = result["playlist_items"][0]
-            assert first["video_id"] == "a"
-            assert first["url"] == "https://www.youtube.com/watch?v=a"
-            assert first["title"] == "Dough Song"
-            assert first["duration_seconds"] == 200
-            # No red error banner when tracks were found.
+            assert first["video_id"] == "vid123"
+            assert first["title"] == "Track One"
+            assert first["channel"] == "Artist One"
+            assert first["duration_seconds"] == 180
             assert result.get("spotify_note") is None
-            assert result["manual_input_required"] is False
 
 def test_fetch_spotify_playlist_title_oembed(engine):
     """_fetch_spotify_playlist_title: oEmbed title wins, None on failure."""

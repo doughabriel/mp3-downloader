@@ -347,6 +347,24 @@ def test_analyze_spotify_playlist_embed_network_error_no_crash(engine):
     assert result["manual_input_required"] is False
 
 
+def test_analyze_spotify_timeout_branch_returns_network_error(engine):
+    """Regression: when the 60s cap fires, analyze() raises a clean
+    MediaError NETWORK — it must never hang or leak a raw TimeoutError
+    (the UI 'Analyzing' freeze the user saw on the old 0ff33ce7 build)."""
+    import asyncio
+    from app import media as media_mod
+
+    async def instant_timeout(coro, timeout=None):
+        coro.close()
+        raise asyncio.TimeoutError()
+
+    with patch.object(media_mod.asyncio, "wait_for", instant_timeout), \
+         pytest.raises(MediaError) as ei:
+        asyncio.run(engine.analyze("https://open.spotify.com/playlist/5sopFyNQaJYfJHMYmE1GJK"))
+
+    assert ei.value.code == ErrorCode.NETWORK
+
+
 def test_fetch_spotify_playlist_title_oembed(engine):
     """_fetch_spotify_playlist_title: oEmbed title wins, None on failure."""
     import json as _json

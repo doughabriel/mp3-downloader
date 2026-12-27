@@ -1054,7 +1054,7 @@ class MediaEngine:
                             real_tracks = None
                             waf_blocked = False
                             if sp_id and bool(self.settings.spotify_sp_dc):
-                                real_tracks, waf_blocked = self._extract_spotify_playlist_tracks(sp_id)
+                                real_tracks, waf_blocked = await asyncio.to_thread(self._extract_spotify_playlist_tracks, sp_id)
 
                             if real_tracks:
                                 # We have real tracks from Spotify API - use them
@@ -1087,7 +1087,7 @@ class MediaEngine:
                                 }
                             else:
                                 # No cookie or extraction failed - try public sources without auth
-                                public_tracks = self._extract_spotify_playlist_tracks_public(sp_id, sp_name or None)
+                                public_tracks = await asyncio.to_thread(self._extract_spotify_playlist_tracks_public, sp_id, sp_name or None)
                                 if public_tracks:
                                     items = []
                                     for i, track in enumerate(public_tracks[:500]):
@@ -1142,7 +1142,7 @@ class MediaEngine:
                         real_tracks = None
                         waf_blocked = False
                         if sp_id:
-                            real_tracks, waf_blocked = self._extract_spotify_playlist_tracks(sp_id)
+                            real_tracks, waf_blocked = await asyncio.to_thread(self._extract_spotify_playlist_tracks, sp_id)
 
                         if real_tracks:
                             # We have real tracks from Spotify API - use them
@@ -1175,7 +1175,7 @@ class MediaEngine:
                             }
                         else:
                             # No cookie or extraction failed - try public sources without auth
-                            public_tracks = self._extract_spotify_playlist_tracks_public(sp_id, sp_name or None)
+                            public_tracks = await asyncio.to_thread(self._extract_spotify_playlist_tracks_public, sp_id, sp_name or None)
                             if public_tracks:
                                 items = []
                                 for i, track in enumerate(public_tracks[:500]):

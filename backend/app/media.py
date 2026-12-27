@@ -649,7 +649,7 @@ class MediaEngine:
             # mix: a &list=RD...&start_radio=1 link stays a single video.
             # Playlist jobs need the exact opposite.
             "noplaylist": not playlist,
-            "format": "bestaudio[ext=m4a],bestaudio,best",
+            "format": "bestaudio",
             "outtmpl": str(outdir / "%(id)s.%(ext)s"),
             "socket_timeout": 30,
             "retries": 3,
@@ -1687,17 +1687,16 @@ class MediaEngine:
             preview = {"title": track.title, "channel": track.channel, "duration_seconds": track.duration_seconds}
             title_tag, artist, album = self._resolve_tags(preview, info, pjob.clean_title)
 
-            # If this is a Spotify track, embed Spotify metadata with cover
-            if track.is_spotify and hasattr(track, 'spotify_metadata'):
-                # Use the Spotify metadata for ID3 tags
+            # Standard YouTube/other metadata embedding (creates the MP3 file)
+            await asyncio.to_thread(
+                self._embed_metadata, raw_audio, final_tmp,
+                cover_jpg if have_cover else None,
+                title=title_tag, artist=artist, album=album,
+            )
+
+            # If this is a Spotify track with metadata, overwrite with Spotify tags
+            if track.is_spotify and track.spotify_metadata:
                 embed_spotify_tags(str(final_tmp), track.spotify_metadata)
-            else:
-                # Standard YouTube/other metadata embedding
-                await asyncio.to_thread(
-                    self._embed_metadata, raw_audio, final_tmp,
-                    cover_jpg if have_cover else None,
-                    title=title_tag, artist=artist, album=album,
-                )
             self._unmark_active(final_tmp)
 
             base = clean_mod.sanitize_filename(title_tag or "unknown")
@@ -2224,7 +2223,7 @@ class MediaEngine:
                 'retries': 2,
             }
             with yt_dlp.YoutubeDL(opts) as ydl:
-                info = ydl.extract_info(search_query, download=False) or {}
+                info = ydl.extract_info(f"ytsearch5:{search_query}", download=False) or {}
                 entries = info.get('entries') or []
                 if entries:
                     first = entries[0]

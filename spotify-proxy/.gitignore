@@ -1,0 +1,11 @@
+.env
+.env.*
+node_modules
+.vercel
+dist
+.cache
+.cache/**
+__pycache__
+*.pyc
+*.pyo
+*.pyd

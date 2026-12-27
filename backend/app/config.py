@@ -67,6 +67,7 @@ class Settings:
     # Spotify Web API credentials (Client Credentials flow)
     spotify_client_id: str = field(default_factory=lambda: os.getenv("SPOTIFY_CLIENT_ID", ""))
     spotify_client_secret: str = field(default_factory=lambda: os.getenv("SPOTIFY_CLIENT_SECRET", ""))
+    spotify_proxy_url: str = field(default_factory=lambda: os.getenv("SPOTIFY_PROXY_URL", ""))
 
     @property
     def effective_cors_origins(self) -> list[str]:

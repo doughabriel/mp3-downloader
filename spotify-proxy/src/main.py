@@ -7,6 +7,7 @@ import json
 import re
 import time
 import asyncio
+import logging
 from typing import Dict, Any, Optional
 from datetime import datetime, timedelta
 from collections import OrderedDict
@@ -14,6 +15,13 @@ from fastapi import FastAPI, HTTPException, Request, Depends
 from fastapi.responses import JSONResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 import httpx
+
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+)
+logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="Spotify Playlist Proxy",
@@ -24,8 +32,8 @@ app = FastAPI(
 )
 
 # === Config & Secrets (env-only, fail fast) ===
-SPOTIFY_CLIENT_ID = os.getenv("SPOTIFY_CLIENT_ID")
-SPOTIFY_CLIENT_SECRET = os.getenv("SPOTIFY_CLIENT_SECRET")
+SPOTIFY_CLIENT_ID = os.getenv("SPOTIFY_CLIENT_ID", "").strip()
+SPOTIFY_CLIENT_SECRET = os.getenv("SPOTIFY_CLIENT_SECRET", "").strip()
 
 if not SPOTIFY_CLIENT_ID or not SPOTIFY_CLIENT_SECRET:
     raise RuntimeError("SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET must be set in environment")
@@ -174,7 +182,9 @@ async def _get_access_token() -> str:
             }
         )
         if response.status_code != 200:
-            # Never log credentials or full error body
+            # Log server-side for debugging, never expose to client
+            error_body = response.text[:200] if hasattr(response, 'text') else str(response.content)[:200]
+            logger.error(f"Spotify auth failed: status={response.status_code}, body={error_body}")
             raise HTTPException(500, "Spotify authentication failed")
 
         data = response.json()
@@ -182,7 +192,11 @@ async def _get_access_token() -> str:
         # Expire 60s early for safety
         _token_cache["expires_at"] = _now() + data["expires_in"] - 60
         return _token_cache["access_token"]
-    except httpx.HTTPError:
+    except httpx.HTTPError as e:
+        logger.error(f"Spotify auth HTTP error: {type(e).__name__}: {str(e)[:200]}")
+        raise HTTPException(500, "Spotify authentication failed")
+    except Exception as e:
+        logger.error(f"Spotify auth unexpected error: {type(e).__name__}: {str(e)[:200]}")
         raise HTTPException(500, "Spotify authentication failed")
 
 
@@ -199,6 +213,8 @@ async def _fetch_playlist_tracks(playlist_id: str) -> Dict[str, Any]:
     if playlist_resp.status_code == 404:
         raise HTTPException(404, "Playlist not found")
     if playlist_resp.status_code != 200:
+        error_body = playlist_resp.text[:200] if hasattr(playlist_resp, 'text') else str(playlist_resp.content)[:200]
+        logger.error(f"Spotify API error: playlist={playlist_id}, status={playlist_resp.status_code}, body={error_body}")
         raise HTTPException(500, "Spotify API error")
 
     playlist_data = playlist_resp.json()
@@ -227,6 +243,8 @@ async def _fetch_playlist_tracks(playlist_id: str) -> Dict[str, Any]:
             params={"limit": limit, "offset": offset, "market": "from_token"}
         )
         if tracks_resp.status_code != 200:
+            error_body = tracks_resp.text[:200] if hasattr(tracks_resp, 'text') else str(tracks_resp.content)[:200]
+            logger.error(f"Spotify tracks error: playlist={playlist_id}, offset={offset}, status={tracks_resp.status_code}, body={error_body}")
             raise HTTPException(500, "Spotify tracks error")
 
         page = tracks_resp.json()

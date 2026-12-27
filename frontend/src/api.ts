@@ -89,18 +89,26 @@ export class ApiError extends Error {
   }
 }
 
-async function post<T>(path: string, body: unknown): Promise<T> {
+async function post<T>(path: string, body: unknown, timeoutMs = 0): Promise<T> {
   const url = `${getApiBase()}${path}`
+  const ctrl = timeoutMs ? new AbortController() : undefined
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null
   let res: Response
   try {
     res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      signal: ctrl?.signal,
     })
   } catch (e) {
+    if (ctrl?.signal.aborted) {
+      throw new ApiError('timeout', `L'operazione non ha risposto entro ${Math.round(timeoutMs / 1000)}s. Riprova.`)
+    }
     // Network error - backend likely not running
     throw new ApiError('network', `Errore di rete chiamando ${url}. Dettaglio: ${(e as Error).message}`)
+  } finally {
+    if (timer) clearTimeout(timer)
   }
   let data: unknown
   try {
@@ -133,7 +141,9 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 }
 
 export async function analyze(url: string): Promise<{ ok: true; preview: Preview } | { ok: false; error_code: string; error_message: string }> {
-  return post('/api/analyze', { url })
+  // 90s abort: the backend caps analyze() at 60s, so this only fires on a
+  // stuck backend and guarantees the UI never stays on "Analyzing" forever.
+  return post('/api/analyze', { url }, 90_000)
 }
 
 export async function convert(

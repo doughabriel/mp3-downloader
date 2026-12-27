@@ -174,8 +174,7 @@ def test_analyze_spotify_playlist_real_tracks_populated(engine):
              patch('app.media._fetch_spotify_playlist_title', return_value="dough"), \
              patch.object(engine.settings, 'spotify_sp_dc', ''), \
              patch.object(engine, '_extract_spotify_playlist_tracks', return_value=(None, False)), \
-             patch.object(engine, '_extract_spotify_playlist_tracks_public',
-                          return_value=fake_tracks) as mock_public:
+             patch.object(engine, '_extract_spotify_playlist_tracks_public', return_value=fake_tracks) as mock_public:
 
             result = asyncio.run(engine.analyze("https://open.spotify.com/playlist/36bzflyK94vil20dTCBc8Q"))
 
@@ -191,6 +190,162 @@ def test_analyze_spotify_playlist_real_tracks_populated(engine):
             assert first["channel"] == "Artist One"
             assert first["duration_seconds"] == 180
             assert result.get("spotify_note") is None
+
+
+def test_analyze_spotify_playlist_trackList_format(engine):
+    """Regression test for playlist 5sopFyNQaJYfJHMYmE1GJK: trackList format with title/subtitle."""
+    import asyncio
+
+    # Real trackList structure from the diagnostic (100 items) - processed format
+    fake_tracks = [
+        {
+            "spotify_id": "sp_1",
+            "title": "Track One",
+            "artist": "Artist One",
+            "album": "Album One",
+            "duration_seconds": 180,
+            "thumbnail_url": "https://i.scdn.co/image/a",
+            "video_id": "vid123",
+            "url": "https://www.youtube.com/watch?v=vid123"
+        },
+        {
+            "spotify_id": "sp_2",
+            "title": "Track Two",
+            "artist": "Artist Two",
+            "album": "Album Two",
+            "duration_seconds": 210,
+            "thumbnail_url": "https://i.scdn.co/image/b",
+            "video_id": "vid456",
+            "url": "https://www.youtube.com/watch?v=vid456"
+        },
+        {
+            "spotify_id": "sp_3",
+            "title": "Track Three",
+            "artist": "Artist Three",
+            "album": "Album Three",
+            "duration_seconds": 240,
+            "thumbnail_url": "https://i.scdn.co/image/c",
+            "video_id": "vid789",
+            "url": "https://www.youtube.com/watch?v=vid789"
+        }
+    ]
+
+    with patch('app.validate.validate_and_parse') as mock_validate:
+        mock_url = MagicMock()
+        mock_url.is_spotify = True
+        mock_url.spotify_type = "playlist"
+        mock_url.playlist_id = "5sopFyNQaJYfJHMYmE1GJK"
+        mock_validate.return_value = mock_url
+
+        with patch('app.media._extract_spotify_playlist_info',
+                   return_value={"type": "playlist", "spotify_id": "5sopFyNQaJYfJHMYmE1GJK", "title": "💜"}), \
+             patch('app.media._fetch_spotify_playlist_title', return_value="💜"), \
+             patch.object(engine.settings, 'spotify_sp_dc', ''), \
+             patch.object(engine, '_extract_spotify_playlist_tracks', return_value=(fake_tracks, False)):
+
+            result = asyncio.run(engine.analyze("https://open.spotify.com/playlist/5sopFyNQaJYfJHMYmE1GJK"))
+
+            assert result["kind"] == "playlist"
+            assert result["playlist_title"] == "💜"
+            assert len(result["playlist_items"]) == 3
+            assert result["playlist_count"] == 3
+
+            # Check first track
+            first = result["playlist_items"][0]
+            assert first["video_id"] == "vid123"
+            assert first["title"] == "Track One"
+            assert first["channel"] == "Artist One"
+            assert first["duration_seconds"] == 180
+
+            # Check second track
+            second = result["playlist_items"][1]
+            assert second["video_id"] == "vid456"
+            assert second["title"] == "Track Two"
+            assert second["channel"] == "Artist Two"
+            assert second["duration_seconds"] == 210
+
+            # Check third track
+            third = result["playlist_items"][2]
+            assert third["video_id"] == "vid789"
+            assert third["title"] == "Track Three"
+            assert third["channel"] == "Artist Three"
+            assert third["duration_seconds"] == 240
+
+            assert result.get("spotify_note") is None
+
+
+def test_analyze_spotify_playlist_100_tracks_no_youtube_search(engine):
+    """Regression (5sopFyNQaJYfJHMYmE1GJK hang): a large entity.trackList must
+    parse instantly during analyze() WITHOUT any yt-dlp YouTube search, so the
+    60s wait_for can still fire and the UI never stays stuck on 'Analyzing'."""
+    import asyncio
+    import json as _json
+
+    n = 100
+    track_list = [
+        {"track": {"id": f"sp_{i}", "name": f"Track {i}", "artists": [{"name": f"Artist {i}"}],
+                   "album": {"name": "Al", "images": [{"url": f"https://i.scdn.co/{i}.jpg", "width": 300, "height": 300}]},
+                   "duration_ms": 180000, "is_local": False}}
+        for i in range(n)
+    ]
+    next_data = {"props": {"pageProps": {"state": {"data": {"entity": {"trackList": track_list}}}}}}
+    html = f'<script id="__NEXT_DATA__" type="application/json">{_json.dumps(next_data)}</script>'.encode()
+
+    fake_resp = MagicMock()
+    fake_resp.read.return_value = html
+    fake_resp.__enter__.return_value = fake_resp
+
+    with patch('app.validate.validate_and_parse') as mock_validate, \
+         patch('app.media._extract_spotify_playlist_info',
+               return_value={"type": "playlist", "spotify_id": "5sopFyNQaJYfJHMYmE1GJK", "title": "💜"}), \
+         patch('app.media._fetch_spotify_playlist_title', return_value="💜"), \
+         patch.object(engine.settings, 'spotify_sp_dc', ''), \
+         patch.object(engine, '_extract_spotify_playlist_tracks', return_value=(None, False)), \
+         patch.object(engine, '_search_youtube_for_spotify_track',
+                      side_effect=AssertionError("preview must never run YouTube searches per track")), \
+         patch('app.media.urllib.request.urlopen', return_value=fake_resp):
+        mock_url = MagicMock()
+        mock_url.is_spotify = True
+        mock_url.spotify_type = "playlist"
+        mock_url.playlist_id = "5sopFyNQaJYfJHMYmE1GJK"
+        mock_validate.return_value = mock_url
+
+        result = asyncio.run(asyncio.wait_for(engine.analyze("https://open.spotify.com/playlist/5sopFyNQaJYfJHMYmE1GJK"), timeout=30))
+
+    assert result["kind"] == "playlist"
+    assert result["playlist_count"] == n
+    assert len(result["playlist_items"]) == n
+    assert result["playlist_items"][0]["title"] == "Track 0"
+    assert result["playlist_items"][0]["video_id"] is None  # lazy match at convert time
+
+
+def test_analyze_spotify_playlist_embed_network_error_no_crash(engine):
+    """Regression: all Spotify public sources unreachable -> analyze() returns
+    the clean empty-playlist payload (never hangs, never raises)."""
+    import asyncio
+    import urllib.error
+
+    with patch('app.validate.validate_and_parse') as mock_validate, \
+         patch('app.media._extract_spotify_playlist_info',
+               return_value={"type": "playlist", "spotify_id": "5sopFyNQaJYfJHMYmE1GJK", "title": "💜"}), \
+         patch('app.media._fetch_spotify_playlist_title', return_value=None), \
+         patch.object(engine.settings, 'spotify_sp_dc', ''), \
+         patch.object(engine, '_extract_spotify_playlist_tracks', return_value=(None, False)), \
+         patch.object(engine, '_search_youtube_for_spotify_track',
+                      side_effect=AssertionError("no YouTube search allowed on the error path")), \
+         patch('app.media.urllib.request.urlopen', side_effect=urllib.error.URLError("WAF 403")):
+        mock_url = MagicMock()
+        mock_url.is_spotify = True
+        mock_url.spotify_type = "playlist"
+        mock_url.playlist_id = "5sopFyNQaJYfJHMYmE1GJK"
+        mock_validate.return_value = mock_url
+
+        result = asyncio.run(asyncio.wait_for(engine.analyze("https://open.spotify.com/playlist/5sopFyNQaJYfJHMYmE1GJK"), timeout=30))
+
+    assert result["kind"] == "playlist"
+    assert result["playlist_items"] == []
+    assert result["manual_input_required"] is False
+
 
 def test_fetch_spotify_playlist_title_oembed(engine):
     """_fetch_spotify_playlist_title: oEmbed title wins, None on failure."""
@@ -210,6 +365,7 @@ def test_fetch_spotify_playlist_title_oembed(engine):
     import urllib.error
     with patch('app.media.urllib.request.urlopen', side_effect=urllib.error.URLError("blocked")):
         assert media_mod._fetch_spotify_playlist_title("abc") is None
+
 
 def test_build_manual_playlist_items(engine):
     """Manual text -> parsed tracks -> YouTube-matched items (pipeline item 3)."""

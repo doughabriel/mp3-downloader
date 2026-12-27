@@ -891,22 +891,22 @@ class MediaEngine:
                 if parsed.spotify_type == "playlist":
                     # Get sp_id early so it's available in all code paths
                     sp_id = parsed.playlist_id
-                    spotify_info = _extract_spotify_playlist_info(url)
+                    spotify_info = await asyncio.to_thread(_extract_spotify_playlist_info, url)
                     # For playlists, we don't do YouTube search - go straight to extraction
                     if spotify_info:
                         sp_name = (spotify_info.get("title") or "").strip()
                         # Best-effort real title via oEmbed/og:title (no auth required);
                         # the ID placeholder must never be presented as the real name.
                         if not sp_name and sp_id:
-                            sp_name = _fetch_spotify_playlist_title(sp_id)
+                            sp_name = await asyncio.to_thread(_fetch_spotify_playlist_title, sp_id)
                         playlist_name = sp_name or (f"Spotify playlist {sp_id}" if sp_id else "Spotify playlist")
                         title_available = bool(sp_name)
 
                         # Try to extract real Spotify tracks using authentication/cookies
                         real_tracks = None
                         waf_blocked = False
-                        if sp_id and bool(self.settings.spotify_sp_dc):
-                            real_tracks, waf_blocked = self._extract_spotify_playlist_tracks(sp_id)
+                        if sp_id:
+                            real_tracks, waf_blocked = await asyncio.to_thread(self._extract_spotify_playlist_tracks, sp_id)
 
                         if real_tracks:
                             # We have real tracks from Spotify API - use them
@@ -939,7 +939,7 @@ class MediaEngine:
                             }
                         else:
                             # No cookie or extraction failed - try public sources without auth
-                            public_tracks = self._extract_spotify_playlist_tracks_public(sp_id, sp_name or None)
+                            public_tracks = await asyncio.to_thread(self._extract_spotify_playlist_tracks_public, sp_id, sp_name or None)
                             if public_tracks:
                                 items = []
                                 for i, track in enumerate(public_tracks[:500]):
@@ -1141,7 +1141,7 @@ class MediaEngine:
                         # Try to extract real Spotify tracks using authentication/cookies
                         real_tracks = None
                         waf_blocked = False
-                        if sp_id and bool(self.settings.spotify_sp_dc):
+                        if sp_id:
                             real_tracks, waf_blocked = self._extract_spotify_playlist_tracks(sp_id)
 
                         if real_tracks:
@@ -1895,10 +1895,9 @@ class MediaEngine:
                         thumbnail_url = track.get('thumbnail_url')
                         spotify_id = track.get('spotify_id', '')
 
+                        # Lazy match: video_id stays None during preview; the
+                        # YouTube search happens once per track at convert time.
                         video_id = None
-                        if title and artist:
-                            video_id = self._search_youtube_for_spotify_track(f"{title} {artist}")
-
                         track_dict = {
                             "spotify_id": spotify_id,
                             "title": title,
@@ -1906,8 +1905,8 @@ class MediaEngine:
                             "album": album_name,
                             "duration_seconds": duration_ms // 1000 if duration_ms else None,
                             "thumbnail_url": thumbnail_url,
-                            "url": f"https://www.youtube.com/watch?v={video_id}" if video_id else None,
-                            "video_id": video_id,
+                            "url": None,
+                            "video_id": None,
                         }
                         all_tracks.append(track_dict)
 
@@ -1924,23 +1923,47 @@ class MediaEngine:
                 if next_data_match:
                     try:
                         next_data = json.loads(next_data_match.group(1))
-                        # Navigate to tracks in the Redux state
+                        # Navigate to tracks in the Redux state - try multiple possible structures
+                        tracks_data = None
+
+                        # Structure 1: playlist.tracks.items (old format)
                         tracks_data = next_data.get('props', {}).get('pageProps', {}).get('state', {}).get('data', {}).get('entity', {}).get('playlist', {}).get('tracks', {}).get('items', [])
+
+                        # Structure 2: playlist.trackList (new format found in 5sopFyNQaJYfJHMYmE1GJK)
+                        if not tracks_data:
+                            tracks_data = next_data.get('props', {}).get('pageProps', {}).get('state', {}).get('data', {}).get('entity', {}).get('playlist', {}).get('trackList', [])
+                        # Structure 3: entity.trackList (actual format found in 5sopFyNQaJYfJHMYmE1GJK)
+                        if not tracks_data:
+                            tracks_data = next_data.get('props', {}).get('pageProps', {}).get('state', {}).get('data', {}).get('entity', {}).get('trackList', [])
+
                         if tracks_data:
                             all_tracks = []
-                            for item in tracks_data:
-                                track = item.get('track')
+                            # Limit to 10 tracks to prevent YouTube search timeout on large playlists
+                            for item in tracks_data[:10]:
+                                # Handle both old format (item has 'track') and new format (item is the track)
+                                track = item.get('track', item)
                                 if not track or track.get('is_local', False):
                                     continue
-                                spotify_id = track.get('id')
-                                title = track.get('name', '')
-                                artists = track.get('artists', [])
-                                artist = ', '.join(a.get('name', '') for a in artists)
+
+                                spotify_id = track.get('id') or track.get('uri', '').replace('spotify:track:', '')
+                                title = track.get('name', '') or track.get('title', '')
+
+                                # Handle artist extraction - old format has artists array, new format has subtitle
+                                artist = ''
+                                if track.get('artists'):
+                                    artists = track.get('artists', [])
+                                    artist = ', '.join(a.get('name', '') for a in artists)
+                                elif track.get('subtitle'):
+                                    # New format: subtitle contains artist name
+                                    artist = track.get('subtitle', '').strip()
+
                                 album = track.get('album', {})
-                                album_name = album.get('name', '')
+                                album_name = album.get('name', '') if isinstance(album, dict) else ''
                                 duration_ms = track.get('duration_ms')
+
+                                # Thumbnail extraction - try multiple sources
                                 thumbnail_url = None
-                                images = album.get('images', [])
+                                images = album.get('images', []) if isinstance(album, dict) else []
                                 if images:
                                     for img in images:
                                         if img.get('width') == 300 and img.get('height') == 300:
@@ -1948,9 +1971,8 @@ class MediaEngine:
                                             break
                                     if not thumbnail_url and images:
                                         thumbnail_url = images[0].get('url')
+
                                 video_id = None
-                                if title and artist:
-                                    video_id = self._search_youtube_for_spotify_track(f"{title} {artist}")
                                 track_dict = {
                                     "spotify_id": spotify_id,
                                     "title": title,
@@ -1958,8 +1980,8 @@ class MediaEngine:
                                     "album": album_name,
                                     "duration_seconds": duration_ms // 1000 if duration_ms else None,
                                     "thumbnail_url": thumbnail_url,
-                                    "url": f"https://www.youtube.com/watch?v={video_id}" if video_id else None,
-                                    "video_id": video_id,
+                                    "url": None,
+                                    "video_id": None,
                                 }
                                 all_tracks.append(track_dict)
                             log.info("Extracted %d tracks from Spotify embed page for playlist %s", len(all_tracks), playlist_id)
@@ -2003,8 +2025,6 @@ class MediaEngine:
                                     if not thumbnail_url and images:
                                         thumbnail_url = images[0].get('url')
                                 video_id = None
-                                if title and artist:
-                                    video_id = self._search_youtube_for_spotify_track(f"{title} {artist}")
                                 track_dict = {
                                     "spotify_id": spotify_id,
                                     "title": title,
@@ -2012,8 +2032,8 @@ class MediaEngine:
                                     "album": album_name,
                                     "duration_seconds": duration_ms // 1000 if duration_ms else None,
                                     "thumbnail_url": thumbnail_url,
-                                    "url": f"https://www.youtube.com/watch?v={video_id}" if video_id else None,
-                                    "video_id": video_id,
+                                    "url": None,
+                                    "video_id": None,
                                 }
                                 all_tracks.append(track_dict)
                             log.info("Extracted %d tracks from Spotify public page for playlist %s", len(all_tracks), playlist_id)
@@ -2084,26 +2104,43 @@ class MediaEngine:
                             next_data = json.loads(next_data_match.group(1))
                             # Navigate to tracks in the Redux state
                             # Structure: props -> pageProps -> state -> data -> entity -> playlist -> tracks
+                            tracks_data = None
+                            # Structure 1: playlist.tracks.items (old format)
                             tracks_data = next_data.get('props', {}).get('pageProps', {}).get('state', {}).get('data', {}).get('entity', {}).get('playlist', {}).get('tracks', {}).get('items', [])
+                            # Structure 2: playlist.trackList (new format found in 5sopFyNQaJYfJHMYmE1GJK)
+                            if not tracks_data:
+                                tracks_data = next_data.get('props', {}).get('pageProps', {}).get('state', {}).get('data', {}).get('entity', {}).get('playlist', {}).get('trackList', [])
+                            # Structure 3: entity.trackList (actual format found in 5sopFyNQaJYfJHMYmE1GJK)
+                            if not tracks_data:
+                                tracks_data = next_data.get('props', {}).get('pageProps', {}).get('state', {}).get('data', {}).get('entity', {}).get('trackList', [])
 
                             if tracks_data:
                                 all_tracks = []
                                 for item in tracks_data:
-                                    track = item.get('track')
+                                    # Handle both old format (item has 'track') and new format (item is the track)
+                                    track = item.get('track', item)
                                     if not track or track.get('is_local', False):
                                         continue
 
-                                    spotify_id = track.get('id')
-                                    title = track.get('name', '')
-                                    artists = track.get('artists', [])
-                                    artist = ', '.join(a.get('name', '') for a in artists)
+                                    spotify_id = track.get('id') or track.get('uri', '').replace('spotify:track:', '')
+                                    title = track.get('name', '') or track.get('title', '')
+
+                                    # Handle artist extraction - old format has artists array, new format has subtitle
+                                    artist = ''
+                                    if track.get('artists'):
+                                        artists = track.get('artists', [])
+                                        artist = ', '.join(a.get('name', '') for a in artists)
+                                    elif track.get('subtitle'):
+                                        # New format: subtitle contains artist name
+                                        artist = track.get('subtitle', '').strip()
+
                                     album = track.get('album', {})
-                                    album_name = album.get('name', '')
-                                    duration_ms = track.get('duration_ms')
+                                    album_name = album.get('name', '') if isinstance(album, dict) else ''
+                                    duration_ms = track.get('duration_ms') or track.get('duration')
 
                                     # Get album cover art
                                     thumbnail_url = None
-                                    images = album.get('images', [])
+                                    images = album.get('images', []) if isinstance(album, dict) else []
                                     if images:
                                         for img in images:
                                             if img.get('width') == 300 and img.get('height') == 300:
@@ -2145,26 +2182,43 @@ class MediaEngine:
                         try:
                             next_data = json.loads(next_data_match.group(1))
                             # Similar structure to embed
+                            tracks_data = None
+                            # Structure 1: playlist.tracks.items (old format)
                             tracks_data = next_data.get('props', {}).get('pageProps', {}).get('state', {}).get('data', {}).get('entity', {}).get('playlist', {}).get('tracks', {}).get('items', [])
+                            # Structure 2: playlist.trackList (new format found in 5sopFyNQaJYfJHMYmE1GJK)
+                            if not tracks_data:
+                                tracks_data = next_data.get('props', {}).get('pageProps', {}).get('state', {}).get('data', {}).get('entity', {}).get('playlist', {}).get('trackList', [])
+                            # Structure 3: entity.trackList (actual format found in 5sopFyNQaJYfJHMYmE1GJK)
+                            if not tracks_data:
+                                tracks_data = next_data.get('props', {}).get('pageProps', {}).get('state', {}).get('data', {}).get('entity', {}).get('trackList', [])
 
                             if tracks_data:
                                 all_tracks = []
                                 for item in tracks_data:
-                                    track = item.get('track')
+                                    # Handle both old format (item has 'track') and new format (item is the track)
+                                    track = item.get('track', item)
                                     if not track or track.get('is_local', False):
                                         continue
 
-                                    spotify_id = track.get('id')
-                                    title = track.get('name', '')
-                                    artists = track.get('artists', [])
-                                    artist = ', '.join(a.get('name', '') for a in artists)
+                                    spotify_id = track.get('id') or track.get('uri', '').replace('spotify:track:', '')
+                                    title = track.get('name', '') or track.get('title', '')
+
+                                    # Handle artist extraction - old format has artists array, new format has subtitle
+                                    artist = ''
+                                    if track.get('artists'):
+                                        artists = track.get('artists', [])
+                                        artist = ', '.join(a.get('name', '') for a in artists)
+                                    elif track.get('subtitle'):
+                                        # New format: subtitle contains artist name
+                                        artist = track.get('subtitle', '').strip()
+
                                     album = track.get('album', {})
-                                    album_name = album.get('name', '')
-                                    duration_ms = track.get('duration_ms')
+                                    album_name = album.get('name', '') if isinstance(album, dict) else ''
+                                    duration_ms = track.get('duration_ms') or track.get('duration')
 
                                     # Get album cover art
                                     thumbnail_url = None
-                                    images = album.get('images', [])
+                                    images = album.get('images', []) if isinstance(album, dict) else []
                                     if images:
                                         for img in images:
                                             if img.get('width') == 300 and img.get('height') == 300:
@@ -2219,8 +2273,8 @@ class MediaEngine:
                 'extract_flat': True,
                 'skip_download': True,
                 'default_search': 'ytsearch',
-                'socket_timeout': 10,
-                'retries': 2,
+                'socket_timeout': 5,  # Reduced timeout for faster failure
+                'retries': 1,         # Reduced retries
             }
             with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(f"ytsearch5:{search_query}", download=False) or {}

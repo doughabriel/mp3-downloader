@@ -365,6 +365,23 @@ def test_analyze_spotify_timeout_branch_returns_network_error(engine):
     assert ei.value.code == ErrorCode.NETWORK
 
 
+def test_build_dest_name_artist_title_format(engine):
+    """Output file name must be 'Artista - Titolo' (sanitized) when the artist
+    is known, and plain title when it isn't."""
+    assert engine._build_dest_name("Adevarul Doare", "Nicolae Guta", True) == "Nicolae Guta - Adevarul Doare"
+    assert engine._build_dest_name("Song", "", True) == "Song"
+    assert engine._build_dest_name("a<b", "X", True) == "X - a b"
+    assert engine._build_dest_name("", "", True) == "unknown"
+
+
+def test_extract_year_from_info(engine):
+    """ID3 year tag: 4-digit year from yt-dlp upload_date, '' when absent."""
+    assert engine._extract_year({"upload_date": "20200403"}) == "2020"
+    assert engine._extract_year({"upload_date": "2020-04-03"}) == "2020"
+    assert engine._extract_year({}) == ""
+    assert engine._extract_year(None) == ""
+
+
 def test_fetch_spotify_playlist_title_oembed(engine):
     """_fetch_spotify_playlist_title: oEmbed title wins, None on failure."""
     import json as _json

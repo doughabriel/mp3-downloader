@@ -254,6 +254,22 @@ def _fetch_spotify_playlist_title(playlist_id: str) -> str | None:
     return None
 
 
+def _entity_cover_art(next_data: dict) -> str | None:
+    """Return the playlist cover-art URL (300x300 preferred) from the
+    embed/public __NEXT_DATA__ entity, or None. The new trackList format
+    carries no per-track album art, so every row falls back to this."""
+    cover = (
+        next_data.get('props', {}).get('pageProps', {}).get('state', {})
+        .get('data', {}).get('entity', {}).get('coverArt', {})
+    )
+    for size in (300, 640):
+        for src in cover.get('sources', []) or []:
+            if src.get('height') == size and src.get('width') == size:
+                return src.get('url')
+    sources = cover.get('sources') or []
+    return sources[0].get('url') if sources else None
+
+
 def _scrape_spotify_playlist_page(url: str) -> tuple[str, list[dict]] | None:
     """Scrape the public Spotify playlist page for track IDs and titles.
 
@@ -484,6 +500,7 @@ class Track:
     thumbnail_url: str | None = None
     state: str = "pending"      # pending | downloading | converting | done | error
     progress: int = 0
+    album: str | None = None
     error_code: str | None = None
     error_message: str | None = None
     filename: str | None = None
@@ -917,6 +934,7 @@ class MediaEngine:
                                     "video_id": track.get("video_id"),
                                     "title": track.get("title"),
                                     "channel": track.get("artist"),
+                                    "album": track.get("album"),
                                     "duration_seconds": track.get("duration_seconds"),
                                     "thumbnail_url": track.get("thumbnail_url"),
                                     "url": track.get("url"),
@@ -948,6 +966,7 @@ class MediaEngine:
                                         "video_id": track.get("video_id"),
                                         "title": track.get("title"),
                                         "channel": track.get("artist"),
+                                        "album": track.get("album"),
                                         "duration_seconds": track.get("duration_seconds"),
                                         "thumbnail_url": track.get("thumbnail_url"),
                                         "url": track.get("url"),
@@ -1065,6 +1084,7 @@ class MediaEngine:
                                         "video_id": track.get("video_id"),
                                         "title": track.get("title"),
                                         "channel": track.get("artist"),
+                                        "album": track.get("album"),
                                         "duration_seconds": track.get("duration_seconds"),
                                         "thumbnail_url": track.get("thumbnail_url"),
                                         "url": track.get("url"),
@@ -1096,6 +1116,7 @@ class MediaEngine:
                                             "video_id": track.get("video_id"),
                                             "title": track.get("title"),
                                             "channel": track.get("artist"),
+                                            "album": track.get("album"),
                                             "duration_seconds": track.get("duration_seconds"),
                                             "thumbnail_url": track.get("thumbnail_url"),
                                             "url": track.get("url"),
@@ -1153,6 +1174,7 @@ class MediaEngine:
                                     "video_id": track.get("video_id"),
                                     "title": track.get("title"),
                                     "channel": track.get("artist"),
+                                    "album": track.get("album"),
                                     "duration_seconds": track.get("duration_seconds"),
                                     "thumbnail_url": track.get("thumbnail_url"),
                                     "url": track.get("url"),
@@ -1184,6 +1206,7 @@ class MediaEngine:
                                         "video_id": track.get("video_id"),
                                         "title": track.get("title"),
                                         "channel": track.get("artist"),
+                                        "album": track.get("album"),
                                         "duration_seconds": track.get("duration_seconds"),
                                         "thumbnail_url": track.get("thumbnail_url"),
                                         "url": track.get("url"),
@@ -1362,14 +1385,15 @@ class MediaEngine:
             )
 
             title_tag, artist, album = self._resolve_tags(preview, info, job.clean_title)
+            year = self._extract_year(info)
             await asyncio.to_thread(
                 self._embed_metadata, raw_audio, final_tmp,
                 cover_jpg if have_cover else None,
-                title=title_tag, artist=artist, album=album,
+                title=title_tag, artist=artist, album=album, year=year,
             )
 
-            # Final file keeps the REAL (cleaned + sanitized) name.
-            dest_name = clean_mod.sanitize_filename(title_tag or "unknown") + ".mp3"
+            # Final file keeps 'Artista - Titolo.mp3' (cleaned + sanitized).
+            dest_name = self._build_dest_name(title_tag, artist, job.clean_title) + ".mp3"
             # Save to the user's configured download directory instead of temp dir
             user_download_dir.mkdir(parents=True, exist_ok=True)
             dest = user_download_dir / dest_name
@@ -1495,8 +1519,38 @@ class MediaEngine:
         raw_title = (preview.get("title") or "").strip()
         title_tag = clean_mod.clean_title(raw_title, enabled=clean_title) or raw_title
         artist = (preview.get("channel") or "").strip()
-        album = (info.get("album") or "").strip() if isinstance(info, dict) else ""
+        album = (preview.get("album") or (info.get("album") if isinstance(info, dict) else "") or "").strip()
         return title_tag, artist, album
+
+    @staticmethod
+    def _build_dest_name(title: str, artist: str, clean_title: bool) -> str:
+        """Output file name: 'Artista - Titolo.mp3' when the artist is known,
+        else just the title. Both parts go through the same cleaning the
+        user chose, so the name matches what was promised in the UI."""
+        t = clean_mod.clean_title(title or "", enabled=clean_title) or (title or "").strip()
+        a = clean_mod.clean_title(artist or "", enabled=clean_title) or (artist or "").strip()
+        if a and t:
+            base = f"{a} - {t}"
+        elif t:
+            base = t
+        else:
+            base = "unknown"
+        return clean_mod.sanitize_filename(base)
+
+    @staticmethod
+    def _extract_year(info: dict[str, Any] | None) -> str:
+        """Best-effort 4-digit year for the ID3 'year' tag, from yt-dlp's
+        upload_date / release_date when present. Returns '' when unknown —
+        an empty year is simply not written, never a wrong one."""
+        if not isinstance(info, dict):
+            return ""
+        raw = info.get("upload_date") or info.get("release_date") or info.get("year")
+        if isinstance(raw, int):
+            return str(raw)
+        if not raw:
+            return ""
+        m = re.search(r"(19|20)\d{2}", str(raw))
+        return m.group(0) if m else ""
 
     # -- playlist conversion ---------------------------------------------------
     def create_playlist_job(
@@ -1525,6 +1579,7 @@ class MediaEngine:
                 channel=it.get("channel"),
                 duration_seconds=it.get("duration_seconds"),
                 thumbnail_url=it.get("thumbnail_url"),
+                album=it.get("album"),
                 is_spotify=preview.get("is_spotify", False),
                 spotify_metadata=preview.get("spotify_metadata"),
             )
@@ -1684,14 +1739,15 @@ class MediaEngine:
             )
             track.has_cover = have_cover
 
-            preview = {"title": track.title, "channel": track.channel, "duration_seconds": track.duration_seconds}
+            preview = {"title": track.title, "channel": track.channel, "duration_seconds": track.duration_seconds, "album": track.album}
             title_tag, artist, album = self._resolve_tags(preview, info, pjob.clean_title)
+            year = self._extract_year(info)
 
             # Standard YouTube/other metadata embedding (creates the MP3 file)
             await asyncio.to_thread(
                 self._embed_metadata, raw_audio, final_tmp,
                 cover_jpg if have_cover else None,
-                title=title_tag, artist=artist, album=album,
+                title=title_tag, artist=artist, album=album, year=year,
             )
 
             # If this is a Spotify track with metadata, overwrite with Spotify tags
@@ -1699,7 +1755,7 @@ class MediaEngine:
                 embed_spotify_tags(str(final_tmp), track.spotify_metadata)
             self._unmark_active(final_tmp)
 
-            base = clean_mod.sanitize_filename(title_tag or "unknown")
+            base = self._build_dest_name(title_tag, artist, pjob.clean_title)
             dest = self._dedup_path(work_dir / f"{base}.mp3")
             shutil.move(str(final_tmp), str(dest))
             self._mark_active(dest)
@@ -1797,7 +1853,7 @@ class MediaEngine:
 
     def _embed_metadata(
         self, audio: Path, out: Path, cover: Path | None,
-        *, title: str, artist: str, album: str,
+        *, title: str, artist: str, album: str, year: str = "",
     ) -> None:
         """One ffmpeg pass: copy audio, add ID3v2 tags, attach the cover."""
         cmd = [self._ffmpeg_bin, "-hide_banner", "-loglevel", "error", "-y", "-i", str(audio)]
@@ -1815,6 +1871,8 @@ class MediaEngine:
         ]
         if album:
             cmd += ["-metadata", f"album={album}"]
+        if year:
+            cmd += ["-metadata", f"year={year}"]
         if cover is not None:
             cmd += ["-metadata:s:v:0", "title=Album cover",
                     "-metadata:s:v:0", "comment=Cover (front)"]
@@ -1938,8 +1996,8 @@ class MediaEngine:
 
                         if tracks_data:
                             all_tracks = []
-                            # Limit to 10 tracks to prevent YouTube search timeout on large playlists
-                            for item in tracks_data[:10]:
+                            cover_thumb = _entity_cover_art(next_data)
+                            for item in tracks_data:
                                 # Handle both old format (item has 'track') and new format (item is the track)
                                 track = item.get('track', item)
                                 if not track or track.get('is_local', False):
@@ -1959,7 +2017,8 @@ class MediaEngine:
 
                                 album = track.get('album', {})
                                 album_name = album.get('name', '') if isinstance(album, dict) else ''
-                                duration_ms = track.get('duration_ms')
+                                # New trackList format uses 'duration' (ms), not 'duration_ms'
+                                duration_ms = track.get('duration_ms') or track.get('duration')
 
                                 # Thumbnail extraction - try multiple sources
                                 thumbnail_url = None
@@ -1971,6 +2030,10 @@ class MediaEngine:
                                             break
                                     if not thumbnail_url and images:
                                         thumbnail_url = images[0].get('url')
+                                # New format has no album art per track: fall back to the
+                                # playlist cover art so rows are never text-only
+                                if not thumbnail_url:
+                                    thumbnail_url = cover_thumb
 
                                 video_id = None
                                 track_dict = {
@@ -2001,6 +2064,7 @@ class MediaEngine:
                 if next_data_match:
                     try:
                         next_data = json.loads(next_data_match.group(1))
+                        cover_thumb = _entity_cover_art(next_data)
                         tracks_data = next_data.get('props', {}).get('pageProps', {}).get('state', {}).get('data', {}).get('entity', {}).get('playlist', {}).get('tracks', {}).get('items', [])
                         if tracks_data:
                             all_tracks = []
@@ -2024,6 +2088,8 @@ class MediaEngine:
                                             break
                                     if not thumbnail_url and images:
                                         thumbnail_url = images[0].get('url')
+                                if not thumbnail_url:
+                                    thumbnail_url = cover_thumb
                                 video_id = None
                                 track_dict = {
                                     "spotify_id": spotify_id,
@@ -2116,6 +2182,7 @@ class MediaEngine:
 
                             if tracks_data:
                                 all_tracks = []
+                                cover_thumb = _entity_cover_art(next_data)
                                 for item in tracks_data:
                                     # Handle both old format (item has 'track') and new format (item is the track)
                                     track = item.get('track', item)
@@ -2148,6 +2215,8 @@ class MediaEngine:
                                                 break
                                         if not thumbnail_url and images:
                                             thumbnail_url = images[0].get('url')
+                                    if not thumbnail_url:
+                                        thumbnail_url = cover_thumb
 
                                     track_dict = {
                                         "spotify_id": spotify_id,
@@ -2194,6 +2263,7 @@ class MediaEngine:
 
                             if tracks_data:
                                 all_tracks = []
+                                cover_thumb = _entity_cover_art(next_data)
                                 for item in tracks_data:
                                     # Handle both old format (item has 'track') and new format (item is the track)
                                     track = item.get('track', item)
@@ -2226,6 +2296,8 @@ class MediaEngine:
                                                 break
                                         if not thumbnail_url and images:
                                             thumbnail_url = images[0].get('url')
+                                    if not thumbnail_url:
+                                        thumbnail_url = cover_thumb
 
                                     track_dict = {
                                         "spotify_id": spotify_id,

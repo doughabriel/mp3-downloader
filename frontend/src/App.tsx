@@ -17,6 +17,7 @@ import {
   analyze,
   convert,
   convertPlaylist,
+  convertPlaylistManual,
   type Preview as PreviewData,
 } from './api'
 import { ApiError } from './api'
@@ -27,8 +28,12 @@ import { useI18n } from './i18n/I18nProvider'
 
 type PlaylistJobRef = { job_id: string; title: string }
 
+// Sample shown in the import tutorial; downloadable/copyable so beginners can
+// see the exact expected format ("Artist - Title", optionally "| 3:42").
+const SAMPLE_TRACKS = 'Kanye West - Runaway | 5:14\nYeat - Talk\n'
+
 export default function App() {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const { add: addHistory } = useHistory()
 
   // Toast state for download/save notifications
@@ -52,6 +57,19 @@ export default function App() {
 
   // Settings panel visibility
   const [showSettings, setShowSettings] = useState(false)
+
+  // Tutorial modal visibility
+  const [showTutorial, setShowTutorial] = useState(false)
+
+  // Close the tutorial modal on Esc
+  useEffect(() => {
+    if (!showTutorial) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowTutorial(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [showTutorial])
 
   // ---- link + analysis ----
   const [url, setUrl] = useState('')
@@ -404,39 +422,69 @@ export default function App() {
                           limit: 100
                         })}
                       </p>
+                      <button
+                        type="button"
+                        onClick={() => setShowTutorial(true)}
+                        className="mt-2 flex items-center justify-center rounded-lg border border-amber-700/60 bg-amber-900/15 px-4 py-2 text-xs font-medium text-amber-200 hover:bg-amber-800/20"
+                      >
+                        {t('spotify_tutorial_title')}
+                      </button>
                     </div>
                   )}
 
                   {/* CSV/TXT import and YouTube link buttons */}
                   {preview.is_spotify && (
                     <div className="flex flex-col gap-2 mt-4">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          // Show file input for CSV/TXT import
-                          const input = document.createElement('input')
-                          input.type = 'file'
-                          input.accept = '.csv,.txt'
-                          input.onchange = async (e) => {
-                            const target = e.target as HTMLInputElement
-                            const file = target.files?.[0]
-                            if (file) {
-                              const text = await file.text()
-                              // Auto-select the manual input
-                              const manualPanel = document.getElementById('manual-track-input')
-                              if (manualPanel) {
-                                // Trigger the manual input panel to open
-                                const event = new CustomEvent('manual-import', { detail: text })
-                                document.dispatchEvent(event)
+                      <div className="flex flex-col gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            // File picker -> start a playlist job from the imported CSV/TXT.
+                            // The backend parses it and matches each track on YouTube.
+                            const input = document.createElement('input')
+                            input.type = 'file'
+                            input.accept = '.csv,.txt,.json'
+                            input.onchange = async (e) => {
+                              const target = e.target as HTMLInputElement
+                              const file = target.files?.[0]
+                              if (!file) return
+                              setBusy(true)
+                              setPreviewError(null)
+                              try {
+                                const text = await file.text()
+                                const res = await convertPlaylistManual(
+                                  url, bitrate, cleanTitle, text,
+                                  preview.playlist_title ?? preview.title ?? '',
+                                )
+                                if (res.ok) {
+                                  setPlaylistJobs((prev) => [
+                                    { job_id: res.job_id, title: preview.playlist_title ?? preview.title ?? file.name },
+                                    ...prev,
+                                  ])
+                                  setPreview(null)
+                                } else {
+                                  setPreviewError(formatError(lang, res.error_code, res.error_message))
+                                }
+                              } catch (err) {
+                                setPreviewError(err instanceof ApiError ? formatError(lang, err.code, err.message) : String(err))
+                              } finally {
+                                setBusy(false)
                               }
                             }
-                          }
-                          input.click()
-                        }}
-                        className="flex items-center justify-center rounded-lg border border-amber-700/60 bg-amber-900/15 px-4 py-2 text-sm font-medium text-amber-200 hover:bg-amber-800/20"
-                      >
-                        {t('spotify_import_csv_txt')}
-                      </button>
+                            input.click()
+                          }}
+                          className="flex items-center justify-center rounded-lg border border-amber-700/60 bg-amber-900/15 px-4 py-2 text-sm font-medium text-amber-200 hover:bg-amber-800/20"
+                        >
+                          {t('spotify_import_csv_txt')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowTutorial(true)}
+                          className="flex items-center justify-center rounded-lg border border-amber-700/60 bg-amber-900/15 px-4 py-2 text-xs font-medium text-amber-200 hover:bg-amber-800/20"
+                        >
+                          {t('spotify_tutorial_title')}
+                        </button>
+                      </div>
 
                       <button
                         type="button"
@@ -516,6 +564,107 @@ export default function App() {
                   ✕
                 </button>
                 <SettingsPanel />
+              </div>
+            </div>
+          )}
+
+          {/* Tutorial modal */}
+          {showTutorial && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto">
+              {/* Backdrop */}
+              <div
+                className="fixed inset-0 bg-black/50"
+                onClick={() => setShowTutorial(false)}
+              />
+              {/* Panel */}
+              <div className="relative bg-slate-900 rounded-xl border border-slate-700 max-w-md w-full mx-4 p-6 shadow-xl">
+                <button
+                  type="button"
+                  onClick={() => setShowTutorial(false)}
+                  className="absolute top-3 right-3 rounded-md p-1.5 text-slate-400 hover:text-white hover:bg-slate-700"
+                  title={t('close')}
+                >
+                  ✕
+                </button>
+                <div className="space-y-4">
+                  <h2 className="text-xl font-bold text-slate-100">
+                    {t('spotify_tutorial_title')}
+                  </h2>
+
+                  {/* Option A */}
+                  <div className="space-y-2">
+                    <h3 className="text-lg font-semibold text-amber-300">
+                      {t('spotify_tutorial_step1_title')}
+                    </h3>
+                    <ul className="list-disc list-inside space-y-1 text-sm text-slate-300">
+                      <li>{t('spotify_tutorial_step1_item1')}</li>
+                      <li>{t('spotify_tutorial_step1_item2')}</li>
+                      <li>{t('spotify_tutorial_step1_item3')}</li>
+                      <li>{t('spotify_tutorial_step1_item4')}</li>
+                    </ul>
+                  </div>
+
+                  {/* Option B */}
+                  <div className="space-y-2">
+                    <h3 className="text-lg font-semibold text-amber-300">
+                      {t('spotify_tutorial_step2_title')}
+                    </h3>
+                    <ul className="list-disc list-inside space-y-1 text-sm text-slate-300">
+                      <li>{t('spotify_tutorial_step2_item1')}</li>
+                      <li>{t('spotify_tutorial_step2_item2')}</li>
+                      <li>{t('spotify_tutorial_step2_item3')}</li>
+                    </ul>
+                  </div>
+
+                  {/* What happens next */}
+                  <div className="space-y-2">
+                    <h3 className="text-lg font-semibold text-amber-300">
+                      {t('spotify_tutorial_step3_title')}
+                    </h3>
+                    <ul className="list-disc list-inside space-y-1 text-sm text-slate-300">
+                      <li>{t('spotify_tutorial_step3_item1')}</li>
+                    </ul>
+                  </div>
+
+                  {/* Sample file */}
+                  <div className="space-y-2">
+                    <h3 className="text-lg font-semibold text-amber-300">
+                      {t('spotify_tutorial_sample_title')}
+                    </h3>
+                    <div className="flex flex-col gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const blob = new Blob([SAMPLE_TRACKS], { type: 'text/plain' })
+                          const blobUrl = URL.createObjectURL(blob)
+                          const a = document.createElement('a')
+                          a.href = blobUrl
+                          a.download = 'sample-tracks.txt'
+                          document.body.appendChild(a)
+                          a.click()
+                          document.body.removeChild(a)
+                          URL.revokeObjectURL(blobUrl)
+                        }}
+                        className="flex items-center justify-center rounded-lg border border-amber-700/60 bg-amber-900/15 px-4 py-2 text-sm font-medium text-amber-200 hover:bg-amber-800/20"
+                      >
+                        {t('spotify_tutorial_download_sample')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(SAMPLE_TRACKS).then(() => {
+                            showToast(t('sample_copied'));
+                          }).catch(() => {
+                            showToast(t('sample_copy_failed'));
+                          });
+                        }}
+                        className="flex items-center justify-center rounded-lg border border-amber-700/60 bg-amber-900/15 px-4 py-2 text-sm font-medium text-amber-200 hover:bg-amber-800/20"
+                      >
+                        {t('spotify_tutorial_copy_sample')}
+                      </button>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           )}

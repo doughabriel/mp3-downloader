@@ -69,6 +69,20 @@ html:not(.dark) .bg-slate-800\/60 { background-color: rgba(255, 255, 255, 0.9); 
 html:not(.dark) .border-slate-700 { border-color: #cbd5e1; }
 
 /* ---------------------------------------------------------------------------
+   Amber (tutorial / Spotify import) contrast for Light mode — the amber
+   "dark text on dark brown" utilities are unreadable on a light background.
+   --------------------------------------------------------------------------- */
+html:not(.dark) .bg-amber-900\/20 { background-color: rgba(254, 243, 199, 0.6); }
+html:not(.dark) .bg-amber-900\/15 { background-color: rgba(254, 243, 199, 0.45); }
+html:not(.dark) .bg-amber-900\/50 { background-color: rgba(254, 243, 199, 0.85); }
+html:not(.dark) .border-amber-900\/50 { border-color: rgba(217, 119, 6, 0.4); }
+html:not(.dark) .border-amber-700\/60 { border-color: rgba(180, 83, 9, 0.5); }
+html:not(.dark) .text-amber-300 { color: #92400e; }
+html:not(.dark) .text-amber-200\/80 { color: #a16207; }
+html:not(.dark) .text-amber-200 { color: #b45309; }
+html:not(.dark) .hover\:bg-amber-800\/20:hover { background-color: rgba(253, 230, 138, 0.5); }
+
+/* ---------------------------------------------------------------------------
    Settings save confirmation in Light mode — must have visible contrast.
    Use a light green background (not dark-green) for readability.
    --------------------------------------------------------------------------- */

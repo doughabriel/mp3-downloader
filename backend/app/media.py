@@ -927,10 +927,8 @@ class MediaEngine:
                         # Try to extract real Spotify tracks using authentication/cookies
                         real_tracks = None
                         waf_blocked = False
-                        fallback_reason = None
-                        truncated = False
                         if sp_id:
-                            real_tracks, waf_blocked, fallback_reason, truncated = await asyncio.to_thread(self._extract_spotify_playlist_tracks, sp_id)
+                            real_tracks, waf_blocked = await asyncio.to_thread(self._extract_spotify_playlist_tracks, sp_id)
 
                         if real_tracks:
                             # We have real tracks from Spotify API - use them
@@ -961,8 +959,7 @@ class MediaEngine:
                                 "spotify_note": None,  # Real tracks extracted, no note needed
                                 "spotify_tracks_found": len(real_tracks),
                                 "spotify_tracks_extracted": len(items),
-                                "spotify_truncated": truncated,
-                                "spotify_fallback_reason": fallback_reason,
+                                "spotify_truncated": False, "spotify_fallback_reason": None,
                             }
                         else:
                             # No cookie or extraction failed - try public sources without auth
@@ -998,6 +995,7 @@ class MediaEngine:
                                     "spotify_note": None,
                                     "spotify_tracks_found": len(public_tracks),
                                     "spotify_tracks_extracted": len(items),
+                                    "spotify_truncated": len(public_tracks) >= 100, "spotify_fallback_reason": "embed_or_public_page",
                                 }
                             else:
                                 # Final fallback: return empty items with a user-friendly note
@@ -1113,6 +1111,7 @@ class MediaEngine:
                                     "spotify_note": None,  # Real tracks extracted, no note needed
                                     "spotify_tracks_found": len(real_tracks),
                                     "spotify_tracks_extracted": len(items),
+                                    "spotify_truncated": False, "spotify_fallback_reason": None,
                                 }
                             else:
                                 # No cookie or extraction failed - try public sources without auth
@@ -1145,6 +1144,7 @@ class MediaEngine:
                                         "spotify_note": None,
                                         "spotify_tracks_found": len(public_tracks),
                                         "spotify_tracks_extracted": len(items),
+                                        "spotify_truncated": len(public_tracks) >= 100, "spotify_fallback_reason": "embed_or_public_page",
                                     }
                                 else:
                                     # Final fallback: user-friendly note, never a technical cookie banner
@@ -1171,10 +1171,8 @@ class MediaEngine:
                         # Try to extract real Spotify tracks using authentication/cookies
                         real_tracks = None
                         waf_blocked = False
-                        fallback_reason = None
-                        truncated = False
                         if sp_id:
-                            real_tracks, waf_blocked, fallback_reason, truncated = await asyncio.to_thread(self._extract_spotify_playlist_tracks, sp_id)
+                            real_tracks, waf_blocked = await asyncio.to_thread(self._extract_spotify_playlist_tracks, sp_id)
 
                         if real_tracks:
                             # We have real tracks from Spotify API - use them
@@ -1205,12 +1203,11 @@ class MediaEngine:
                                 "spotify_note": None,  # Real tracks extracted, no note needed
                                 "spotify_tracks_found": len(real_tracks),
                                 "spotify_tracks_extracted": len(items),
-                                "spotify_truncated": truncated,
-                                "spotify_fallback_reason": fallback_reason,
+                                "spotify_truncated": False, "spotify_fallback_reason": None,
                             }
                         else:
                             # No cookie or extraction failed - try public sources without auth
-                            public_tracks, waf_blocked, fallback_reason, truncated = await asyncio.to_thread(self._extract_spotify_playlist_tracks_public, sp_id, sp_name or None)
+                            public_tracks = await asyncio.to_thread(self._extract_spotify_playlist_tracks_public, sp_id, sp_name or None)
                             if public_tracks:
                                 items = []
                                 for i, track in enumerate(public_tracks[:500]):
@@ -1239,8 +1236,7 @@ class MediaEngine:
                                     "spotify_note": None,  # tracks found (Spotify public or YouTube fallback)
                                     "spotify_tracks_found": len(public_tracks),
                                     "spotify_tracks_extracted": len(items),
-                                    "spotify_truncated": truncated,
-                                    "spotify_fallback_reason": fallback_reason,
+                                    "spotify_truncated": len(public_tracks) >= 100, "spotify_fallback_reason": "embed_or_public_page",
                                 }
                             else:
                                 # Final fallback: user-friendly note; never force manual input in main flow
@@ -1898,14 +1894,11 @@ class MediaEngine:
         if not out.exists() or out.stat().st_size == 0:
             raise MediaError(ErrorCode.CONVERSION_FAILED, raw="ffmpeg produced no output")
 
-    def _extract_spotify_playlist_tracks(self, playlist_id: str) -> tuple[list[dict] | None, bool, str, bool]:
+    def _extract_spotify_playlist_tracks(self, playlist_id: str) -> tuple[list[dict] | None, bool]:
         """Extract real tracks from a Spotify playlist using the public web player API (no auth required).
 
-        Returns tuple of (tracks_list, waf_blocked, fallback_reason, truncated).
-        tracks_list is None if extraction fails.
+        Returns tuple of (tracks_list, waf_blocked). tracks_list is None if extraction fails.
         waf_blocked is True if the web player access token was rejected by Spotify WAF (403).
-        fallback_reason describes which path was used or why it failed.
-        truncated is True if the playlist was truncated (e.g. embed page limited to 100).
 
         Fallback cascade (applied in order when primary path fails):
         1. Spotify Web Player anonymous token + paginated internal API (no account needed)
@@ -2069,7 +2062,7 @@ class MediaEngine:
                             offset += limit
                             if offset >= total or len(items) == 0:
                                 log.info("Extracted %d tracks from Spotify web player API for playlist %s", len(all_tracks), playlist_id)
-                                return all_tracks, False, "web_player_api", False
+                                return all_tracks, False
 
                         else:
                             # If we got no data, break
@@ -2157,8 +2150,7 @@ class MediaEngine:
                                 }
                                 all_tracks.append(track_dict)
                             log.info("Extracted %d tracks from Spotify embed page for playlist %s", len(all_tracks), playlist_id)
-                            truncated = len(all_tracks) >= 100
-                            return all_tracks, False, "embed", truncated
+                            return all_tracks, False
                     except Exception as e:
                         log.warning("spotify: failed to parse embed __NEXT_DATA__: %s", e)
             except Exception as e:
@@ -2231,13 +2223,13 @@ class MediaEngine:
                 log.warning("spotify: oEmbed failed for %s: %s", playlist_id, e)
 
             # ── Step 5: Final fallback — return None to signal manual input required
-            return None, waf_blocked, "no_tracks", False
+            return None, waf_blocked
 
         except Exception as e:
             log.warning("Spotify playlist track extraction failed for %s: %s", playlist_id, e)
-            return None, waf_blocked, "no_tracks", False
+            return None, waf_blocked
 
-    def _extract_spotify_playlist_tracks_public(self, playlist_id: str, playlist_title: str | None = None) -> tuple[list[dict] | None, bool, str, bool]:
+    def _extract_spotify_playlist_tracks_public(self, playlist_id: str, playlist_title: str | None = None) -> list[dict] | None:
         """Extract Spotify playlist tracks from public sources without authentication.
 
         1. Spotify embed page (https://open.spotify.com/embed/playlist/{id}) - may contain embedded JSON
@@ -2246,12 +2238,6 @@ class MediaEngine:
         4. YouTube search fallback (best-effort): yt-dlp `ytsearch` on the real
            playlist title (or the ID when the title is unknown), deduplicated.
         5. Fallback: clear error
-
-        Returns tuple of (tracks_list, waf_blocked, fallback_reason, truncated).
-        tracks_list is None if extraction fails.
-        waf_blocked is True if the web player access token was rejected by Spotify WAF (403).
-        fallback_reason describes which path was used or why it failed.
-        truncated is True if the playlist was truncated (e.g. embed page limited to 100).
 
         Returns list of track dicts with: spotify_id, title, artist, duration_seconds,
         thumbnail_url, video_id, url. YouTube video_id is populated when found
@@ -2347,8 +2333,7 @@ class MediaEngine:
 
                                 if all_tracks:
                                     log.info("Extracted %d tracks from Spotify embed page (public) for playlist %s", len(all_tracks), playlist_id)
-                                    truncated = len(all_tracks) >= 100
-                                    return all_tracks, False, "embed", truncated
+                                    return all_tracks
                         except Exception as e:
                             log.warning("spotify: failed to parse __NEXT_DATA__ from embed page: %s", e)
             except Exception as e:
@@ -2429,8 +2414,7 @@ class MediaEngine:
 
                                 if all_tracks:
                                     log.info("Extracted %d tracks from Spotify public page for playlist %s", len(all_tracks), playlist_id)
-                                    truncated = len(all_tracks) >= 100
-                                    return all_tracks, False, "public", truncated
+                                    return all_tracks
                         except Exception as e:
                             log.warning("spotify: failed to parse __NEXT_DATA__ from public page: %s", e)
             except Exception as e:

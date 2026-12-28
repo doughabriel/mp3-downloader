@@ -10,6 +10,9 @@ interface Props {
   cleanTitle: boolean
   /** Called when the user submits the pasted tracks and a job is started. */
   onConverted: (jobId: string, title: string, trackCount: number) => void
+  /** Optional: function to open the import tutorial modal. When omitted, the
+   *  tutorial button is hidden (component stays usable without a host modal). */
+  showTutorial?: () => void
 }
 
 // ---------------------------------------------------------------------------
@@ -18,7 +21,7 @@ interface Props {
 // the backend parses it, matches each track on YouTube, and starts the job.
 // ---------------------------------------------------------------------------
 
-export function ManualTrackInput({ sourceUrl, preview, bitrate, cleanTitle, onConverted }: Props) {
+export function ManualTrackInput({ sourceUrl, preview, bitrate, cleanTitle, onConverted, showTutorial }: Props) {
   const { t, lang } = useI18n()
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -70,6 +73,39 @@ export function ManualTrackInput({ sourceUrl, preview, bitrate, cleanTitle, onCo
         spellCheck={false}
         className="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 font-mono text-sm placeholder:text-slate-500 focus:border-blue-500 focus:outline-none"
       />
+
+      <div className="mt-2 flex flex-col gap-1">
+        <button
+          type="button"
+          onClick={() => {
+            // Show file input for CSV/TXT import
+            const input = document.createElement('input')
+            input.type = 'file'
+            input.accept = '.csv,.txt'
+            input.onchange = async (e) => {
+              const target = e.target as HTMLInputElement
+              const file = target.files?.[0]
+              if (file) {
+                const text = await file.text()
+                setText(text)
+              }
+            }
+            input.click()
+          }}
+          className="flex items-center justify-center rounded-lg border border-amber-700/60 bg-amber-900/15 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-800/20"
+        >
+          {t('spotify_import_csv_txt')}
+        </button>
+        {showTutorial && (
+          <button
+            type="button"
+            onClick={showTutorial}
+            className="flex items-center justify-center rounded-lg border border-amber-700/60 bg-amber-900/15 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-800/20"
+          >
+            {t('spotify_tutorial_title')}
+          </button>
+        )}
+      </div>
 
       {error && (
         <p className="mt-2 rounded-md bg-red-900/40 px-3 py-2 text-xs text-red-300">{error}</p>

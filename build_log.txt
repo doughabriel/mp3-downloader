@@ -1,0 +1,59 @@
+
+> mp3-downloader@0.2.0 build:all
+> npm run build:runtime && npm run --prefix frontend build && npx tauri build
+
+
+> mp3-downloader@0.2.0 build:runtime
+> py scripts/build_portable_runtime.py
+
+[build] resources -> C:\Users\gabri\Documents\projects\mp3-downloader\src-tauri
+[runtime] base CPython: C:\Users\gabri\AppData\Local\Programs\Python\Python314
+[runtime] copied 184 stdlib entries to Lib/
+[runtime] site-packages -> C:\Users\gabri\Documents\projects\mp3-downloader\src-tauri\python\Lib\site-packages
+[backend] copying app source
+[ffmpeg] locating ffmpeg
+[done] C:\Users\gabri\Documents\projects\mp3-downloader\src-tauri  (9351 MB total)
+
+> mp3-downloader-frontend@0.2.0 build
+> tsc -b && vite build
+
+[36mvite v5.4.21 [32mbuilding for production...[36m[39m
+transforming...
+[32m✓[39m 48 modules transformed.
+rendering chunks...
+computing gzip size...
+[2m../dist/[22m[32mindex.html                 [39m[1m[2m  0.41 kB[22m[1m[22m[2m │ gzip:  0.28 kB[22m
+[2m../dist/[22m[35massets/index-BUtfq1ov.css  [39m[1m[2m 21.05 kB[22m[1m[22m[2m │ gzip:  4.74 kB[22m
+[2m../dist/[22m[36massets/core-BUhCcD2K.js    [39m[1m[2m  2.70 kB[22m[1m[22m[2m │ gzip:  1.11 kB[22m
+[2m../dist/[22m[36massets/index-Bt9AVt0a.js   [39m[1m[2m212.22 kB[22m[1m[22m[2m │ gzip: 65.02 kB[22m
+[32m✓ built in 1.02s[39m
+        Info Looking up installed tauri packages to check mismatched versions...
+     Running beforeBuildCommand `npm run build --prefix frontend`
+
+> mp3-downloader-frontend@0.2.0 build
+> tsc -b && vite build
+
+[36mvite v5.4.21 [32mbuilding for production...[36m[39m
+transforming...
+[32m✓[39m 48 modules transformed.
+rendering chunks...
+computing gzip size...
+[2m../dist/[22m[32mindex.html                 [39m[1m[2m  0.41 kB[22m[1m[22m[2m │ gzip:  0.28 kB[22m
+[2m../dist/[22m[35massets/index-BUtfq1ov.css  [39m[1m[2m 21.05 kB[22m[1m[22m[2m │ gzip:  4.74 kB[22m
+[2m../dist/[22m[36massets/core-BUhCcD2K.js    [39m[1m[2m  2.70 kB[22m[1m[22m[2m │ gzip:  1.11 kB[22m
+[2m../dist/[22m[36massets/index-Bt9AVt0a.js   [39m[1m[2m212.22 kB[22m[1m[22m[2m │ gzip: 65.02 kB[22m
+[32m✓ built in 893ms[39m
+   Compiling app v0.2.0 (C:\Users\gabri\Documents\projects\mp3-downloader\src-tauri)
+    Finished `release` profile [optimized] target(s) in 31.92s
+       Built application at: C:\Users\gabri\Documents\projects\mp3-downloader\src-tauri\target\release\app.exe
+        Info Patching C:\Users\gabri\Documents\projects\mp3-downloader\src-tauri\target\release\app.exe with bundle type information: msi
+        Info Target: x64
+     Running candle for "C:\\Users\\gabri\\Documents\\projects\\mp3-downloader\\src-tauri\\target\\release\\wix\\x64\\main.wxs"
+     Running light to produce C:\Users\gabri\Documents\projects\mp3-downloader\src-tauri\target\release\bundle\msi\MP3 Downloader_0.2.0_x64_en-US.msi
+        Info Patching C:\Users\gabri\Documents\projects\mp3-downloader\src-tauri\target\release\app.exe with bundle type information: nsis
+        Info Target: x64
+     Running makensis to produce C:\Users\gabri\Documents\projects\mp3-downloader\src-tauri\target\release\bundle\nsis\MP3 Downloader_0.2.0_x64-setup.exe
+    Finished 2 bundles at:
+        C:\Users\gabri\Documents\projects\mp3-downloader\src-tauri\target\release\bundle\msi\MP3 Downloader_0.2.0_x64_en-US.msi (105.45 MiB)
+        C:\Users\gabri\Documents\projects\mp3-downloader\src-tauri\target\release\bundle\nsis\MP3 Downloader_0.2.0_x64-setup.exe (71.78 MiB)
+

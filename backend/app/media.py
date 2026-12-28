@@ -1884,17 +1884,17 @@ class MediaEngine:
             raise MediaError(ErrorCode.CONVERSION_FAILED, raw="ffmpeg produced no output")
 
     def _extract_spotify_playlist_tracks(self, playlist_id: str) -> tuple[list[dict] | None, bool]:
-        """Extract real tracks from a Spotify playlist using Spotify's public API with cookies.
+        """Extract real tracks from a Spotify playlist using the public web player API (no auth required).
 
         Returns tuple of (tracks_list, waf_blocked). tracks_list is None if extraction fails.
-        waf_blocked is True if the sp_dc cookie was rejected by Spotify WAF (403).
+        waf_blocked is True if the web player access token was rejected by Spotify WAF (403).
 
         Fallback cascade (applied in order when primary path fails):
-        1. Spotify Web API via access token (sp_dc cookie) — already handled above.
+        1. Spotify Web Player anonymous token + paginated internal API (no account needed)
         2. Spotify embed page `__NEXT_DATA__` parsing (public, may work without auth for some playlists).
         3. Spotify oEmbed endpoint — limited metadata, no tracks, but gives title/author/thumbnail.
         4. Public Spotify page scraping with `__NEXT_DATA__` extraction (may work without auth).
-        5. Clear error with UI distinction between "no cookie", "WAF block", and "unavailable".
+        5. Clear error with UI distinction between "no token", "WAF block", and "unavailable".
         """
         try:
             import urllib.request
@@ -1908,82 +1908,147 @@ class MediaEngine:
                 "(KHTML, like Gecko) Chrome/125.0 Safari/537.36"
             )
 
-            # ── Step 1: Try Spotify Web API via Client Credentials ────────────────────────
+            # ── Step 1: Try Spotify Web Player anonymous token + paginated internal API ─────
             access_token = None
             waf_blocked = False
 
-            # 1a. Spotify Web API Client Credentials (no user context, public playlists only)
-            if self.settings.spotify_client_id and self.settings.spotify_client_secret:
-                try:
-                    from .spotify import get_spotify_client_credentials_token
-                    access_token = get_spotify_client_credentials_token(
-                        self.settings.spotify_client_id,
-                        self.settings.spotify_client_secret
-                    )
+            # 1a. Spotify Web Player anonymous token (public endpoint used by web player)
+            # This token works for public playlists and doesn't require user authentication.
+            try:
+                auth_url = "https://open.spotify.com/get_access_token?reason=transport&productType=web_player"
+                headers = {
+                    'User-Agent': _USER_AGENT,
+                    'Accept': 'application/json, text/plain, */*',
+                    'Accept-Language': 'en-US,en;q=0.9',
+                    'Referer': 'https://open.spotify.com/',
+                    'Origin': 'https://open.spotify.com',
+                    'DNT': '1',
+                    'Upgrade-Insecure-Requests': '1',
+                    'sec-ch-ua': '"Chromium";v="125", "Google Chrome";v="125", "Not.A/Brand";v="24"',
+                    'sec-ch-ua-mobile': '?0',
+                    'sec-ch-ua-platform': '"Windows"',
+                    'Sec-Fetch-Dest': 'empty',
+                    'Sec-Fetch-Mode': 'cors',
+                    'Sec-Fetch-Site': 'same-origin',
+                }
+
+                # Create SSL context (bypass verification for simplicity)
+                ssl_context = ssl.create_default_context()
+                ssl_context.check_hostname = False
+                ssl_context.verify_mode = ssl.CERT_NONE
+
+                req = urllib.request.Request(auth_url, headers=headers)
+                with urllib.request.urlopen(req, timeout=15, context=ssl_context) as response:
+                    data = json.loads(response.read().decode())
+                    access_token = data.get('accessToken')
                     if access_token:
-                        log.info("spotify: got access token via Client Credentials for playlist %s", playlist_id)
-                except Exception as e:
-                    log.warning("spotify: Client Credentials token failed for %s: %s", playlist_id, e)
-
-            # 1b. Spotify Web API via OAuth PKCE token (user context, any playlist)
-            if not access_token:
-                ds = desktop_store.load()
-                if ds.spotify_oauth_token:
-                    try:
-                        token_data = json.loads(ds.spotify_oauth_token)
-                        access_token = token_data.get("access_token")
-                        if access_token:
-                            log.info("spotify: got access token from OAuth PKCE for playlist %s", playlist_id)
-                    except (json.JSONDecodeError, KeyError):
-                        log.warning("spotify: invalid OAuth PKCE token stored")
-                        ds.spotify_oauth_token = ""
-                        desktop_store.save(ds)
-
-            # 1c. Spotify Web API via sp_dc cookie (user context, private playlists)
-            if not access_token and self.settings.spotify_sp_dc:
-                from .spotify import get_spotify_access_token
-                access_token = get_spotify_access_token(self.settings.spotify_sp_dc)
-                if access_token:
-                    log.info("spotify: got access token from sp_dc cookie for playlist %s", playlist_id)
-                else:
-                    # Check if the failure was due to 403 WAF block
+                        log.info("spotify: got anonymous web player access token for playlist %s", playlist_id)
+            except urllib.error.HTTPError as e:
+                if e.code == 403:
                     waf_blocked = True
-                    log.warning("spotify: sp_dc cookie blocked by Spotify WAF (403) for playlist %s", playlist_id)
-            elif not access_token:
-                log.info("spotify: no sp_dc cookie configured, skipping API path")
+                    log.warning("spotify: web player access token blocked by Spotify WAF (403) for playlist %s", playlist_id)
+                else:
+                    log.warning("spotify: web player access token HTTP error %s for playlist %s", e.code, playlist_id)
+            except Exception as e:
+                log.warning("spotify: failed to get web player access token for %s: %s", playlist_id, e)
 
             if access_token:
-                from .spotify import get_spotify_playlist_tracks
-                spotify_tracks = get_spotify_playlist_tracks(playlist_id, access_token)
-                if spotify_tracks:
-                    log.info("spotify: found %d tracks via Web API for playlist %s", len(spotify_tracks), playlist_id)
-                    # Convert to our track format with YouTube search
+                try:
+                    # Use the web player's internal paginated API for playlists
+                    # This is the same endpoint the web player uses internally
                     all_tracks = []
-                    for track in spotify_tracks:
-                        title = track.get('title', '')
-                        artist = track.get('artist', '')
-                        album_name = track.get('album', '')
-                        duration_ms = track.get('duration_ms')
-                        thumbnail_url = track.get('thumbnail_url')
-                        spotify_id = track.get('spotify_id', '')
+                    limit = 100
+                    offset = 0
+                    total = float('inf')
 
-                        # Lazy match: video_id stays None during preview; the
-                        # YouTube search happens once per track at convert time.
-                        video_id = None
-                        track_dict = {
-                            "spotify_id": spotify_id,
-                            "title": title,
-                            "artist": artist,
-                            "album": album_name,
-                            "duration_seconds": duration_ms // 1000 if duration_ms else None,
-                            "thumbnail_url": thumbnail_url,
-                            "url": None,
-                            "video_id": None,
-                        }
-                        all_tracks.append(track_dict)
+                    headers = {
+                        'Authorization': f'Bearer {access_token}',
+                        'Accept': 'application/json',
+                        'User-Agent': _USER_AGENT,
+                        'Referer': 'https://open.spotify.com/',
+                        'Origin': 'https://open.spotify.com',
+                    }
 
-                    log.info("Extracted %d tracks from Spotify playlist %s via Web API", len(all_tracks), playlist_id)
-                    return all_tracks, False
+                    ssl_context = ssl.create_default_context()
+                    ssl_context.check_hostname = False
+                    ssl_context.verify_mode = ssl.CERT_NONE
+
+                    while offset < total:
+                        url = f"https://api-partner.spotify.com/pathfinder/v1/query?operationName=queryPlaylistTracks&variables={{\"uri\":\"spotify:playlist:{playlist_id}\",\"offset\":{offset},\"limit\":{limit}}}"
+                        req = urllib.request.Request(url, headers=headers)
+
+                        try:
+                            with urllib.request.urlopen(req, timeout=15, context=ssl_context) as response:
+                                data = json.loads(response.read().decode())
+                        except urllib.error.HTTPError as e:
+                            if e.code == 403:
+                                waf_blocked = True
+                                log.warning("spotify: web player API blocked by Spotify WAF (403) for playlist %s", playlist_id)
+                            else:
+                                log.warning("spotify: web player API HTTP error %s for playlist %s", e.code, playlist_id)
+                            break
+                        except Exception as e:
+                            log.warning("spotify: web player API error for playlist %s: %s", playlist_id, e)
+                            break
+
+                        if 'data' in data and 'playlistV2' in data['data']:
+                            playlist_data = data['data']['playlistV2']
+                            content = playlist_data.get('content', {})
+                            items = content.get('items', [])
+                            total = content.get('total', len(items))
+
+                            log.info("spotify: pathfinder page offset=%d limit=%d items=%d total=%d", offset, limit, len(items), total)
+
+                            for item in items:
+                                if not item or item.get('item', {}).get('__typename') != 'Track':
+                                    continue
+
+                                track = item['item']
+                                track_id = track.get('id', '').replace('spotify:track:', '')
+                                name = track.get('name', '')
+                                artists = ', '.join(a.get('profile', {}).get('name', '') for a in track.get('artists', {}).get('items', []))
+                                album = track.get('album', {})
+                                album_name = album.get('name', '')
+                                duration_ms = track.get('duration', {}).get('totalMilliseconds')
+
+                                # Album cover art (300x300 preferred)
+                                thumbnail_url = None
+                                images = album.get('cover', {}).get('sources', []) if isinstance(album.get('cover'), dict) else []
+                                if images:
+                                    for img in images:
+                                        if img.get('width') == 300 and img.get('height') == 300:
+                                            thumbnail_url = img.get('url')
+                                            break
+                                    if not thumbnail_url and images:
+                                        thumbnail_url = images[0].get('url')
+
+                                # Track URI for YouTube matching
+                                track_dict = {
+                                    "spotify_id": track_id,
+                                    "title": name,
+                                    "artist": artist,
+                                    "album": album_name,
+                                    "duration_seconds": duration_ms // 1000 if duration_ms else None,
+                                    "thumbnail_url": thumbnail_url,
+                                    "url": None,
+                                    "video_id": None,
+                                }
+                                all_tracks.append(track_dict)
+
+                            # Advance pagination offset
+                            offset += limit
+                            if offset >= total or len(items) == 0:
+                                log.info("Extracted %d tracks from Spotify web player API for playlist %s", len(all_tracks), playlist_id)
+                                return all_tracks, False
+
+                        else:
+                            # If we got no data, break
+                            log.warning("spotify: pathfinder response missing data/playlistV2 for playlist %s", playlist_id)
+                            break
+
+                except Exception as e:
+                    log.warning("spotify: web player API extraction failed for %s: %s", playlist_id, e)
+                    # Fall through to embed/page fallback
 
             # ── Step 2: Try embed page __NEXT_DATA__ (may work without full auth) ──
             embed_url = f"https://open.spotify.com/embed/playlist/{playlist_id}"

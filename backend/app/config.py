@@ -67,7 +67,6 @@ class Settings:
     # Spotify Web API credentials (OAuth PKCE for user login, fallback embed for public access)
     spotify_client_id: str = field(default_factory=lambda: os.getenv("SPOTIFY_CLIENT_ID", ""))
     spotify_client_secret: str = field(default_factory=lambda: os.getenv("SPOTIFY_CLIENT_SECRET", ""))
-    spotify_redirect_uri: str = field(default_factory=lambda: os.getenv("SPOTIFY_REDIRECT_URI", "http://127.0.0.1:8888/callback"))
     # Legacy proxy URL — kept only for backward compatibility; ideally empty
     spotify_proxy_url: str = field(default_factory=lambda: os.getenv("SPOTIFY_PROXY_URL", ""))
 

@@ -658,6 +658,46 @@ def admin_logs(request: Request, lines: int = 500, q: str = "") -> dict:
     return {"ok": True, "lines": raw}
 
 
+# ---- Spotify OAuth PKCE (Authorization Code flow) -----------------------------
+
+@app.post("/api/spotify/login")
+async def spotify_login(request: Request) -> dict:
+    """Start Spotify OAuth PKCE login flow. Returns auth URL for browser redirect."""
+    auth_manager = SpotifyAuthManager(settings)
+    return await auth_manager.start_login()
+
+
+@app.post("/api/spotify/callback")
+async def spotify_callback(request: Request) -> dict:
+    """Handle Spotify OAuth callback (code + state) and exchange for token."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    code = body.get("code")
+    state = body.get("state")
+    if not code or not state:
+        return {"error": "invalid_request", "message": "code and state required"}
+
+    auth_manager = SpotifyAuthManager(settings)
+    return await auth_manager.handle_callback(code, state)
+
+
+@app.post("/api/spotify/logout")
+async def spotify_logout() -> dict:
+    """Clear persisted Spotify token."""
+    auth_manager = SpotifyAuthManager(settings)
+    await auth_manager.logout()
+    return {"ok": True}
+
+
+@app.get("/api/spotify/status")
+async def spotify_status() -> dict:
+    """Check Spotify login status (authenticated, has token, has client_id)."""
+    auth_manager = SpotifyAuthManager(settings)
+    return await auth_manager.get_status()
+
+
 # ---- Desktop settings (persistent, local-only) -----------------------------
 
 @app.get("/api/desktop/settings")

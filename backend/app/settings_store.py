@@ -45,6 +45,7 @@ class DesktopSettings:
     default_bitrate: str = "192"
     cookies_enabled: bool = True
     spotify_sp_dc: str = ""
+    spotify_oauth_token: str = ""
 
     @staticmethod
     def default_download_dir() -> str:
@@ -98,6 +99,7 @@ class SettingsStore:
                     "default_bitrate": s.default_bitrate,
                     "cookies_enabled": s.cookies_enabled,
                     "spotify_sp_dc": s.spotify_sp_dc,
+                    "spotify_oauth_token": s.spotify_oauth_token,
                 },
                 indent=2,
             ),

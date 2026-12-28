@@ -64,9 +64,11 @@ class Settings:
     ytdlp_auto_update: bool = field(default_factory=lambda: os.getenv("YTDLP_AUTO_UPDATE", "true").lower() == "true")
     ytdlp_update_check_hours: int = field(default_factory=lambda: int(os.getenv("YTDLP_UPDATE_CHECK_HOURS", "24")))
     cors_origins: list[str] = field(default_factory=lambda: [o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()])
-    # Spotify Web API credentials (Client Credentials flow)
+    # Spotify Web API credentials (OAuth PKCE for user login, fallback embed for public access)
     spotify_client_id: str = field(default_factory=lambda: os.getenv("SPOTIFY_CLIENT_ID", ""))
     spotify_client_secret: str = field(default_factory=lambda: os.getenv("SPOTIFY_CLIENT_SECRET", ""))
+    spotify_redirect_uri: str = field(default_factory=lambda: os.getenv("SPOTIFY_REDIRECT_URI", "http://127.0.0.1:8888/callback"))
+    # Legacy proxy URL — kept only for backward compatibility; ideally empty
     spotify_proxy_url: str = field(default_factory=lambda: os.getenv("SPOTIFY_PROXY_URL", ""))
 
     @property

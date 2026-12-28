@@ -25,6 +25,7 @@ interface DesktopSettings {
   cookies_file: string
   cookies_enabled: boolean
   spotify_sp_dc: string
+  spotify_oauth_token: string
 }
 
 // Fallback so the panel stays interactive even when the backend is slow or
@@ -38,6 +39,7 @@ const DEFAULT_SETTINGS: DesktopSettings = {
   cookies_file: '',
   cookies_enabled: true,
   spotify_sp_dc: '',
+  spotify_oauth_token: '',
 }
 
 export function SettingsPanel() {

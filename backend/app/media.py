@@ -43,7 +43,7 @@ from .youtube_matcher import search_youtube_for_tracks, parse_manual_tracks
 import re
 import json
 import urllib.request
-from .settings_store import desktop_store
+from .settings_store import desktop_store, DesktopSettings
 
 log = get_logger()
 
@@ -1925,7 +1925,21 @@ class MediaEngine:
                 except Exception as e:
                     log.warning("spotify: Client Credentials token failed for %s: %s", playlist_id, e)
 
-            # 1b. Spotify Web API via sp_dc cookie (user context, private playlists)
+            # 1b. Spotify Web API via OAuth PKCE token (user context, any playlist)
+            if not access_token:
+                ds = desktop_store.load()
+                if ds.spotify_oauth_token:
+                    try:
+                        token_data = json.loads(ds.spotify_oauth_token)
+                        access_token = token_data.get("access_token")
+                        if access_token:
+                            log.info("spotify: got access token from OAuth PKCE for playlist %s", playlist_id)
+                    except (json.JSONDecodeError, KeyError):
+                        log.warning("spotify: invalid OAuth PKCE token stored")
+                        ds.spotify_oauth_token = ""
+                        desktop_store.save(ds)
+
+            # 1c. Spotify Web API via sp_dc cookie (user context, private playlists)
             if not access_token and self.settings.spotify_sp_dc:
                 from .spotify import get_spotify_access_token
                 access_token = get_spotify_access_token(self.settings.spotify_sp_dc)
@@ -2130,8 +2144,6 @@ class MediaEngine:
     def _extract_spotify_playlist_tracks_public(self, playlist_id: str, playlist_title: str | None = None) -> list[dict] | None:
         """Extract Spotify playlist tracks from public sources without authentication.
 
-        0. Server-side proxy (SPOTIFY_PROXY_URL) — uses Client Credentials flow
-           with full pagination, per-track covers, albums, years.
         1. Spotify embed page (https://open.spotify.com/embed/playlist/{id}) - may contain embedded JSON
         2. Public Spotify page with Next.js __NEXT_DATA__ - may contain track list
         3. oEmbed endpoint - limited metadata only
@@ -2144,38 +2156,6 @@ class MediaEngine:
         by the YouTube search fallback.
         Returns None if no tracks found.
         """
-        # 0. Server-side proxy — prefer over public scraping
-        if self.settings.spotify_proxy_url:
-            try:
-                import urllib.request
-                import urllib.error
-                import json
-                proxy_url = f"{self.settings.spotify_proxy_url.rstrip('/')}/playlist/{playlist_id}"
-                req = urllib.request.Request(proxy_url, headers={'User-Agent': _USER_AGENT})
-                with urllib.request.urlopen(req, timeout=15) as response:
-                    data = json.loads(response.read().decode())
-                if data.get('tracks'):
-                    log.info("Extracted %d tracks from Spotify proxy for playlist %s", len(data['tracks']), playlist_id)
-                    # Convert proxy format to our internal track dict
-                    all_tracks = []
-                    for t in data['tracks']:
-                        # Proxy already provides per-track album_cover_url and year
-                        track_dict = {
-                            "spotify_id": t.get('spotify_id'),
-                            "title": t.get('title'),
-                            "artist": t.get('artist'),
-                            "album": t.get('album'),
-                            "duration_seconds": t.get('duration_ms') // 1000 if t.get('duration_ms') else None,
-                            "thumbnail_url": t.get('album_cover_url'),  # per-track cover
-                            "video_id": None,
-                            "url": None,
-                            "year": t.get('year'),  # proxy provides year
-                        }
-                        all_tracks.append(track_dict)
-                    return all_tracks
-            except Exception as e:
-                log.warning("Spotify proxy failed for %s: %s", playlist_id, e)
-                # Fall back to public scraping below
         try:
             import urllib.request
             import urllib.error

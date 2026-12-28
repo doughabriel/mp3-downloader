@@ -75,6 +75,7 @@ frontend/.vite/
 # ---------------- Tauri specific ---------------------------
 src-tauri/target/
 src-tauri/gen/
+graphify-out/
 
 # ---------------- Test fixtures (large binaries, not for repo) ---
 install_test/

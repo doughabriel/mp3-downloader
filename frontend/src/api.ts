@@ -49,6 +49,9 @@ export interface Preview {
   playlist_title?: string | null
   playlist_count?: number | null
   playlist_items?: PlaylistItem[] | null
+  // Spotify-specific fields for large playlists
+  spotify_truncated?: boolean
+  spotify_fallback_reason?: string | null
 }
 
 export interface ConvertResult {

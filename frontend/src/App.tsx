@@ -394,6 +394,67 @@ export default function App() {
                       </p>
                     </div>
                   )}
+
+                  {/* Spotify-specific warnings for large playlists */}
+                  {preview.is_spotify && preview.spotify_truncated && (
+                    <div className="rounded-xl border border-amber-900/50 bg-amber-900/20 p-4 text-center">
+                      <p className="text-sm text-amber-300">
+                        {t('spotify_truncated_warning', {
+                          count: preview.playlist_count ?? 0,
+                          limit: 100
+                        })}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* CSV/TXT import and YouTube link buttons */}
+                  {preview.is_spotify && (
+                    <div className="flex flex-col gap-2 mt-4">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          // Show file input for CSV/TXT import
+                          const input = document.createElement('input')
+                          input.type = 'file'
+                          input.accept = '.csv,.txt'
+                          input.onchange = async (e) => {
+                            const target = e.target as HTMLInputElement
+                            const file = target.files?.[0]
+                            if (file) {
+                              const text = await file.text()
+                              // Auto-select the manual input
+                              const manualPanel = document.getElementById('manual-track-input')
+                              if (manualPanel) {
+                                // Trigger the manual input panel to open
+                                const event = new CustomEvent('manual-import', { detail: text })
+                                document.dispatchEvent(event)
+                              }
+                            }
+                          }
+                          input.click()
+                        }}
+                        className="flex items-center justify-center rounded-lg border border-amber-700/60 bg-amber-900/15 px-4 py-2 text-sm font-medium text-amber-200 hover:bg-amber-800/20"
+                      >
+                        {t('spotify_import_csv_txt')}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          // Generate YouTube search link for the playlist
+                          const searchQuery = preview.playlist_title?.replace(/Spotify playlist/g, '').trim() || preview.playlist_id
+                          if (searchQuery) {
+                            const youtubeSearchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(searchQuery + ' playlist')}`
+                            window.open(youtubeSearchUrl, '_blank')
+                          }
+                        }}
+                        disabled={!preview.playlist_title && !preview.playlist_id}
+                        className="flex items-center justify-center rounded-lg border border-blue-700/60 bg-blue-900/15 px-4 py-2 text-sm font-medium text-blue-200 hover:bg-blue-800/20"
+                      >
+                        {t('spotify_youtube_search')}
+                      </button>
+                    </div>
+                  )}
                 </>
               )}
             </>

@@ -366,6 +366,9 @@ const en: Dict = {
   spotify_manual_label: "Tracks (one per line)",
   spotify_manual_convert: "Convert the manual tracks",
   spotify_manual_empty: "Paste at least one track in the format shown.",
+  spotify_truncated_warning: "Only {count} of {limit} tracks found. This is a limitation of the Spotify embed page. Use CSV/TXT import or YouTube search for full playlists.",
+  spotify_import_csv_txt: "Import CSV/TXT",
+  spotify_youtube_search: "Search on YouTube",
   err_no_manual_tracks: "No valid tracks: check the input format.",
 
   /* Bitrate descriptions — displayed next to the selection */

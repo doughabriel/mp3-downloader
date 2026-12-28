@@ -15,6 +15,7 @@ Responsibilities:
 from __future__ import annotations
 
 import asyncio
+import ssl
 import shutil
 import subprocess
 import threading
@@ -44,6 +45,10 @@ import re
 import json
 import urllib.request
 from .settings_store import desktop_store, DesktopSettings
+try:
+    from curl_cffi import requests as cr_requests
+except ImportError:  # pragma: no cover
+    cr_requests = None  # type: ignore
 
 log = get_logger()
 

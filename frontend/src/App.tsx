@@ -439,11 +439,11 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => {
-                            // File picker -> start a playlist job from the imported CSV/TXT.
+                            // File picker -> start a playlist job from the imported CSV.
                             // The backend parses it and matches each track on YouTube.
                             const input = document.createElement('input')
                             input.type = 'file'
-                            input.accept = '.csv,.txt,.json'
+                            input.accept = '.csv,.json'
                             input.onchange = async (e) => {
                               const target = e.target as HTMLInputElement
                               const file = target.files?.[0]
@@ -473,9 +473,9 @@ export default function App() {
                             }
                             input.click()
                           }}
-                          className="flex items-center justify-center rounded-lg border border-amber-700/60 bg-amber-900/15 px-4 py-2 text-sm font-medium text-amber-200 hover:bg-amber-800/20"
+                          className="flex items-center justify-center rounded-lg border border-indigo-700/60 bg-indigo-900/15 px-4 py-2 text-sm font-medium text-indigo-200 hover:bg-indigo-800/20"
                         >
-                          {t('spotify_import_csv_txt')}
+                          {t('spotify_import_csv')}
                         </button>
                         <button
                           type="button"
@@ -597,7 +597,11 @@ export default function App() {
                       {t('spotify_tutorial_step1_title')}
                     </h3>
                     <ul className="list-disc list-inside space-y-1 text-sm text-slate-300">
-                      <li>{t('spotify_tutorial_step1_item1')}</li>
+                      <li>
+                        <a href="https://exportify.net" target="_blank" rel="noopener noreferrer">
+                          Exportify
+                        </a>
+                      </li>
                       <li>{t('spotify_tutorial_step1_item2')}</li>
                       <li>{t('spotify_tutorial_step1_item3')}</li>
                       <li>{t('spotify_tutorial_step1_item4')}</li>

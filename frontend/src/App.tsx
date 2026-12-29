@@ -221,8 +221,8 @@ export default function App() {
   const convertSelectedPlaylist = useCallback(
     async (indexes: number[] | null) => {
       if (!preview) return
-      setBusy(true)
       try {
+        setBusy(true)
         const res = await convertPlaylist(
           url,
           bitrate,

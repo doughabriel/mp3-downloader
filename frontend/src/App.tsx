@@ -411,8 +411,8 @@ export default function App() {
 
                   {/* Spotify-specific warnings for large playlists */}
                   {preview.is_spotify && preview.spotify_truncated && (
-                    <div className="rounded-xl border border-amber-900/50 bg-amber-900/20 p-4 text-center">
-                      <p className="text-sm text-amber-300">
+                    <div className="rounded-xl border border-indigo-900/50 bg-indigo-900/20 p-4 text-center">
+                      <p className="text-sm text-indigo-300">
                         {t('spotify_truncated_warning', {
                           count: preview.playlist_count ?? 0,
                           limit: 100
@@ -421,7 +421,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setShowTutorial(true)}
-                        className="mt-2 flex items-center justify-center rounded-lg border border-amber-700/60 bg-amber-900/15 px-4 py-2 text-xs font-medium text-amber-200 hover:bg-amber-800/20"
+                        className="mt-2 flex items-center justify-center rounded-lg border border-indigo-700/60 bg-indigo-900/15 px-4 py-2 text-xs font-medium text-indigo-200 hover:bg-indigo-800/20"
                       >
                         {t('spotify_tutorial_title')}
                       </button>
@@ -473,14 +473,15 @@ export default function App() {
                         >
                           {t('spotify_import_csv')}
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => setShowTutorial(true)}
-                          className="flex items-center justify-center rounded-lg border border-amber-700/60 bg-amber-900/15 px-4 py-2 text-xs font-medium text-amber-200 hover:bg-amber-800/20"
-                        >
-                          {t('spotify_tutorial_title')}
-                        </button>
                       </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowTutorial(true)}
+                        className="flex items-center justify-center rounded-lg border border-indigo-700/60 bg-indigo-900/15 px-4 py-2 text-xs font-medium text-indigo-200 hover:bg-indigo-800/20"
+                      >
+                        {t('spotify_tutorial_title')}
+                      </button>
 
                       <button
                         type="button"
@@ -587,9 +588,9 @@ export default function App() {
                     {t('spotify_tutorial_title')}
                   </h2>
 
-                  {/* Option A */}
-                  <div className="space-y-2">
-                    <h3 className="text-lg font-semibold text-amber-300">
+                  {/* CSV import flow only */}
+                  <div className="space-y-4">
+                    <h3 className="text-lg font-semibold text-indigo-300">
                       {t('spotify_tutorial_step1_title')}
                     </h3>
                     <ul className="list-disc list-inside space-y-1 text-sm text-slate-300">
@@ -601,16 +602,6 @@ export default function App() {
                       <li>{t('spotify_tutorial_step1_item2')}</li>
                       <li>{t('spotify_tutorial_step1_item3')}</li>
                       <li>{t('spotify_tutorial_step1_item4')}</li>
-                    </ul>
-                  </div>
-
-                  {/* What happens next */}
-                  <div className="space-y-2">
-                    <h3 className="text-lg font-semibold text-amber-300">
-                      {t('spotify_tutorial_step2_title')}
-                    </h3>
-                    <ul className="list-disc list-inside space-y-1 text-sm text-slate-300">
-                      <li>{t('spotify_tutorial_step2_item1')}</li>
                     </ul>
                   </div>
                 </div>

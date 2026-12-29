@@ -120,8 +120,17 @@ async function post<T>(path: string, body: unknown, timeoutMs = 0): Promise<T> {
     data = null
   }
   if (!res.ok) {
-    const detail = (data as { detail?: string })?.detail
-    const msg = detail ?? `HTTP ${res.status} chiamando ${url}`
+    const rawDetail = (data as { detail?: unknown })?.detail
+    // FastAPI 422 validation errors return detail as an ARRAY of {loc,msg,type};
+    // 4xx server errors return a plain string. Normalize both to a readable message.
+    let msg: string
+    if (Array.isArray(rawDetail)) {
+      const first = rawDetail[0] as { msg?: string; loc?: (string | number)[] } | undefined
+      const loc = first?.loc ? ` (${first.loc.join('.')})` : ''
+      msg = `HTTP ${res.status}${loc}: ${first?.msg ?? 'Errore di validazione'}`
+    } else {
+      msg = (typeof rawDetail === 'string' && rawDetail) ? rawDetail : `HTTP ${res.status} chiamando ${url}`
+    }
     // Segnala l'errore al backend per il logging (modalità desktop)
     try {
       await fetch(`${getApiBase()}/api/frontend/error`, {

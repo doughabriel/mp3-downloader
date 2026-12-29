@@ -1937,6 +1937,12 @@ class MediaEngine:
 
             # 1a. Spotify Web Player anonymous token (public endpoint used by web player)
             # This token works for public playlists and doesn't require user authentication.
+            # Initialize both before the try: any code path that skips the inner
+            # assignments (403, network error, ...) must still reach the later
+            # `if access_token:` and `return None, waf_blocked` without raising
+            # UnboundLocalError.
+            access_token = None
+            waf_blocked = False
             try:
                 auth_url = "https://open.spotify.com/get_access_token?reason=transport&productType=web_player"
                 headers = {

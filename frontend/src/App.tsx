@@ -448,88 +448,69 @@ export default function App() {
                                 setBusy(true)
                                 setPreviewError(null)
                                 try {
-                                  const text = await file.text()
-
-                                  // Parse Exportify CSV format to compact "Artist - Title" lines
-                                  // Exportify columns: Track Name, Artist Name(s), Album Name, ISRC, Duration, Explicit, URI, ...
-                                  const lines = text.trim().split('\n')
+                                  // Parse Exportify CSV to compact "Artist - Title" lines so the
+                                  // payload never carries ISRC / URI / audio-feature columns and
+                                  // stays far below the backend char limit. Handles BOM, ";" and
+                                  // "," delimiters, quoted fields, and Exportify headers.
+                                  const stripped = (await file.text()).replace(/^\uFEFF/, '')
+                                  const lines = stripped.split(/\r?\n/).filter((l) => l.trim())
                                   if (lines.length < 2) {
-                                    throw new Error('File CSV vuoto')
+                                    throw new Error('File CSV vuoto o senza tracce')
                                   }
 
-                                  const header = lines[0].toLowerCase()
-                                  const trackNameIdx = header.includes('track name') ? header.indexOf('track name') : -1
-                                  const artistIdx = header.includes('artist name') ? header.indexOf('artist name') : -1
-
-                                  let parsedTracks = ''
-                                  if (trackNameIdx !== -1 && artistIdx !== -1) {
-                                    // Exportify format with named columns
-                                    for (let i = 1; i < lines.length; i++) {
-                                      const line = lines[i].trim()
-                                      if (!line) continue
-
-                                      // Parse CSV with quoted fields
-                                      const fields: string[] = []
-                                      let current = ''
-                                      let inQuotes = false
-                                      for (let j = 0; j < line.length; j++) {
-                                        const ch = line[j]
-                                        if (ch === '"' && (j === 0 || line[j-1] !== '\\')) {
-                                          inQuotes = !inQuotes
-                                        } else if (ch === ',' && !inQuotes) {
-                                          fields.push(current)
-                                          current = ''
-                                        } else {
-                                          current += ch
-                                        }
-                                      }
-                                      fields.push(current)
-
-                                      const trackName = fields[trackNameIdx]?.trim() || ''
-                                      const artistName = fields[artistIdx]?.trim() || ''
-                                      if (trackName && artistName) {
-                                        parsedTracks += `${artistName} - ${trackName}\n`
-                                      }
+                                  const splitCsv = (line: string, delim: string): string[] => {
+                                    const out: string[] = []
+                                    let cur = ''
+                                    let inQ = false
+                                    for (let j = 0; j < line.length; j++) {
+                                      const ch = line[j]
+                                      if (ch === '"') inQ = !inQ
+                                      else if (ch === delim && !inQ) { out.push(cur); cur = '' }
+                                      else cur += ch
                                     }
-                                  } else {
-                                    // Fallback: try to parse as "Artist - Title" or "Track Name | Artist Name" or comma-separated
-                                    for (let i = 1; i < lines.length; i++) {
-                                      const line = lines[i].trim()
-                                      if (!line) continue
-
-                                      // Try various formats
-                                      let artist = ''
-                                      let title = ''
-
-                                      if (line.includes(' - ')) {
-                                        const parts = line.split(' - ')
-                                        artist = parts[0].trim()
-                                        title = parts.slice(1).join(' - ').trim()
-                                      } else if (line.includes(' | ')) {
-                                        const parts = line.split(' | ')
-                                        artist = parts[1]?.trim() || parts[0].trim()
-                                        title = parts[0]?.trim() || parts[1].trim()
-                                      } else if (line.includes(',')) {
-                                        const parts = line.split(',')
-                                        if (parts.length >= 2) {
-                                          // Assume first 2 columns are Artist, Title
-                                          artist = parts[0].trim()
-                                          title = parts[1].trim()
-                                        }
-                                      }
-
-                                      if (artist && title) {
-                                        parsedTracks += `${artist} - ${title}\n`
-                                      }
-                                    }
+                                    out.push(cur)
+                                    return out.map((s) => s.trim())
                                   }
 
-                                  if (!parsedTracks.trim()) {
+                                  const delim = lines[0].includes(';') ? ';' : ','
+                                  const cols = splitCsv(lines[0], delim).map((h) => h.toLowerCase())
+                                  const titleCol = cols.findIndex((h) => h.includes('track name') || h.includes('title'))
+                                  const artistCol = cols.findIndex((h) => h.includes('artist'))
+                                  // A real CSV header needs several distinct columns, so a plain
+                                  // "Artist - Title" line never mis-parses as a header row.
+                                  const hasHeader = cols.length > 1 && titleCol !== -1 && artistCol !== -1 && titleCol !== artistCol
+
+                                  const parsed: string[] = []
+                                  const start = hasHeader ? 1 : 0
+                                  for (let i = start; i < lines.length; i++) {
+                                    const line = lines[i]
+                                    let artist = ''
+                                    let title = ''
+                                    if (hasHeader) {
+                                      const f = splitCsv(line, delim)
+                                      artist = f[artistCol] || ''
+                                      title = f[titleCol] || ''
+                                    } else if (line.includes(' - ')) {
+                                      const p = line.split(' - ')
+                                      artist = p[0].trim()
+                                      title = p.slice(1).join(' - ').trim()
+                                    } else if (line.includes(' | ')) {
+                                      const p = line.split(' | ')
+                                      artist = p[p.length - 1].trim()
+                                      title = p.slice(0, -1).join(' | ').trim()
+                                    } else {
+                                      const f = splitCsv(line, delim)
+                                      if (f.length >= 2) { artist = f[0]; title = f[1] }
+                                    }
+                                    if (artist && title) parsed.push(`${artist} - ${title}`)
+                                  }
+
+                                  if (parsed.length === 0) {
                                     throw new Error('Nessuna traccia valida trovata nel file CSV')
                                   }
 
                                   const res = await convertPlaylistManual(
-                                    url, bitrate, cleanTitle, parsedTracks,
+                                    url, bitrate, cleanTitle, parsed.join('\n'),
                                     preview.playlist_title ?? preview.title ?? '',
                                   )
                                   if (res.ok) {

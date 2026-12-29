@@ -339,7 +339,7 @@ async def playlist_convert_manual(request: Request, payload: ManualPlaylistConve
         payload.source_url, payload.bitrate_kbps, payload.clean_title, preview, None
     )
     asyncio.create_task(engine.run_playlist(pjob))
-    return {"ok": True, "job_id": pjob.job_id, "tracks": len(pjob.tracks)}
+    return {"ok": True, "job_id": pjob.job_id, "tracks": len(pjob.tracks), "preview": preview}
 
 
 # ---------------------------------------------------------------------------

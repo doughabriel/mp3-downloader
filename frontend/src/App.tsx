@@ -430,76 +430,96 @@ export default function App() {
 
                   {/* CSV/TXT import and YouTube link buttons */}
                   {preview.is_spotify && (
-                    <div className="flex flex-col gap-2 mt-4">
-                      <div className="flex flex-col gap-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            // File picker -> start a playlist job from the imported CSV.
-                            // The backend parses it and matches each track on YouTube.
-                            const input = document.createElement('input')
-                            input.type = 'file'
-                            input.accept = '.csv'
-                            input.onchange = async (e) => {
-                              const target = e.target as HTMLInputElement
-                              const file = target.files?.[0]
-                              if (!file) return
-                              setBusy(true)
-                              setPreviewError(null)
-                              try {
-                                const text = await file.text()
-                                const res = await convertPlaylistManual(
-                                  url, bitrate, cleanTitle, text,
-                                  preview.playlist_title ?? preview.title ?? '',
-                                )
-                                if (res.ok) {
-                                  setPlaylistJobs((prev) => [
-                                    { job_id: res.job_id, title: preview.playlist_title ?? preview.title ?? file.name },
-                                    ...prev,
-                                  ])
-                                  setPreview(null)
-                                } else {
-                                  setPreviewError(formatError(lang, res.error_code, res.error_message))
+                    <div className="rounded-xl border border-slate-700 bg-slate-800/60 p-4 mt-4">
+                      <div className="flex flex-col gap-2">
+                        <div className="flex flex-col gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              // File picker -> start a playlist job from the imported CSV.
+                              // The backend parses it and matches each track on YouTube.
+                              const input = document.createElement('input')
+                              input.type = 'file'
+                              input.accept = '.csv'
+                              input.onchange = async (e) => {
+                                const target = e.target as HTMLInputElement
+                                const file = target.files?.[0]
+                                if (!file) return
+                                setBusy(true)
+                                setPreviewError(null)
+                                try {
+                                  const text = await file.text()
+                                  const res = await convertPlaylistManual(
+                                    url, bitrate, cleanTitle, text,
+                                    preview.playlist_title ?? preview.title ?? '',
+                                  )
+                                  if (res.ok) {
+                                    // Update preview with the matched tracks from the backend response
+                                    const updatedPreview: PreviewData = {
+                                      ...preview,
+                                      playlist_items: res.preview?.playlist_items ?? preview.playlist_items,
+                                      playlist_count: res.preview?.playlist_count ?? preview.playlist_count,
+                                      playlist_title: res.preview?.playlist_title ?? preview.playlist_title,
+                                      title: res.preview?.title ?? preview.title,
+                                      kind: 'playlist',
+                                      is_spotify: true,
+                                      spotify_truncated: false,
+                                      manual_input_required: false,
+                                    }
+                                    setPlaylistJobs((prev) => [
+                                      { job_id: res.job_id, title: preview.playlist_title ?? preview.title ?? file.name },
+                                      ...prev,
+                                    ])
+                                    setPreview(updatedPreview)
+                                    // Select all tracks by default
+                                    if (res.preview?.playlist_items) {
+                                      setSelected(new Set(res.preview.playlist_items.map((it) => it.index)))
+                                    }
+                                  } else {
+                                    setPreviewError(formatError(lang, res.error_code, res.error_message))
+                                  }
+                                } catch (err) {
+                                  setPreviewError(err instanceof ApiError ? formatError(lang, err.code, err.message) : String(err))
+                                } finally {
+                                  setBusy(false)
+                                  // Reset file input so the same file can be selected again
+                                  target.value = ''
                                 }
-                              } catch (err) {
-                                setPreviewError(err instanceof ApiError ? formatError(lang, err.code, err.message) : String(err))
-                              } finally {
-                                setBusy(false)
-                                // Reset file input so the same file can be selected again
-                                target.value = ''
                               }
-                            }
-                            input.click()
-                          }}
-                          className="flex items-center justify-center rounded-lg border border-blue-600 bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
-                        >
-                          {t('spotify_import_csv')}
-                        </button>
+                              input.click()
+                            }}
+                            className="flex items-center justify-center rounded-lg border border-blue-600 bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+                          >
+                            {t('spotify_import_csv')}
+                          </button>
+                        </div>
+
+                        <div className="flex flex-col gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setShowTutorial(true)}
+                            className="flex items-center justify-center rounded-lg border border-blue-600 bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700"
+                          >
+                            {t('spotify_tutorial_title')}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              // Generate YouTube search link for the playlist
+                              const searchQuery = preview.playlist_title?.replace(/Spotify playlist/g, '').trim() || preview.playlist_id
+                              if (searchQuery) {
+                                const youtubeSearchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(searchQuery + ' playlist')}`
+                                window.open(youtubeSearchUrl, '_blank')
+                              }
+                            }}
+                            disabled={!preview.playlist_title && !preview.playlist_id}
+                            className="flex items-center justify-center rounded-lg border border-blue-600 bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+                          >
+                            {t('spotify_youtube_search')}
+                          </button>
+                        </div>
                       </div>
-
-                      <button
-                        type="button"
-                        onClick={() => setShowTutorial(true)}
-                        className="flex items-center justify-center rounded-lg border border-blue-600 bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700"
-                      >
-                        {t('spotify_tutorial_title')}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          // Generate YouTube search link for the playlist
-                          const searchQuery = preview.playlist_title?.replace(/Spotify playlist/g, '').trim() || preview.playlist_id
-                          if (searchQuery) {
-                            const youtubeSearchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(searchQuery + ' playlist')}`
-                            window.open(youtubeSearchUrl, '_blank')
-                          }
-                        }}
-                        disabled={!preview.playlist_title && !preview.playlist_id}
-                        className="flex items-center justify-center rounded-lg border border-blue-600 bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
-                      >
-                        {t('spotify_youtube_search')}
-                      </button>
                     </div>
                   )}
                 </>

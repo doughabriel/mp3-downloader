@@ -181,7 +181,7 @@ export async function convertPlaylistManual(
   cleanTitle: boolean,
   manualTracks: string,
   playlistTitle?: string,
-): Promise<{ ok: true; job_id: string; tracks: number } | { ok: false; error_code: string; error_message: string }> {
+): Promise<{ ok: true; job_id: string; tracks: number; preview: Preview } | { ok: false; error_code: string; error_message: string }> {
   return post('/api/playlist/convert-manual', {
     source_url: sourceUrl,
     playlist_title: playlistTitle,

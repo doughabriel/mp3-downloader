@@ -411,8 +411,8 @@ export default function App() {
 
                   {/* Spotify-specific warnings for large playlists */}
                   {preview.is_spotify && preview.spotify_truncated && (
-                    <div className="rounded-xl border border-indigo-900/50 bg-indigo-900/20 p-4 text-center">
-                      <p className="text-sm text-indigo-300">
+                    <div className="rounded-xl border border-blue-500/40 bg-blue-50/80 p-4 text-center">
+                      <p className="text-sm text-slate-900">
                         {t('spotify_truncated_warning', {
                           count: preview.playlist_count ?? 0,
                           limit: 100
@@ -421,7 +421,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setShowTutorial(true)}
-                        className="mt-2 flex items-center justify-center rounded-lg border border-indigo-700/60 bg-indigo-900/15 px-4 py-2 text-xs font-medium text-indigo-200 hover:bg-indigo-800/20"
+                        className="mt-2 flex items-center justify-center rounded-lg border border-blue-600 bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700"
                       >
                         {t('spotify_tutorial_title')}
                       </button>
@@ -465,11 +465,13 @@ export default function App() {
                                 setPreviewError(err instanceof ApiError ? formatError(lang, err.code, err.message) : String(err))
                               } finally {
                                 setBusy(false)
+                                // Reset file input so the same file can be selected again
+                                target.value = ''
                               }
                             }
                             input.click()
                           }}
-                          className="flex items-center justify-center rounded-lg border border-indigo-700/60 bg-indigo-900/15 px-4 py-2 text-sm font-medium text-indigo-200 hover:bg-indigo-800/20"
+                          className="flex items-center justify-center rounded-lg border border-blue-600 bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
                         >
                           {t('spotify_import_csv')}
                         </button>
@@ -478,7 +480,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setShowTutorial(true)}
-                        className="flex items-center justify-center rounded-lg border border-indigo-700/60 bg-indigo-900/15 px-4 py-2 text-xs font-medium text-indigo-200 hover:bg-indigo-800/20"
+                        className="flex items-center justify-center rounded-lg border border-blue-600 bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700"
                       >
                         {t('spotify_tutorial_title')}
                       </button>
@@ -494,7 +496,7 @@ export default function App() {
                           }
                         }}
                         disabled={!preview.playlist_title && !preview.playlist_id}
-                        className="flex items-center justify-center rounded-lg border border-blue-700/60 bg-blue-900/15 px-4 py-2 text-sm font-medium text-blue-200 hover:bg-blue-800/20"
+                        className="flex items-center justify-center rounded-lg border border-blue-600 bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
                       >
                         {t('spotify_youtube_search')}
                       </button>
@@ -595,7 +597,8 @@ export default function App() {
                     </h3>
                     <ul className="list-disc list-inside space-y-1 text-sm text-slate-300">
                       <li>
-                        <a href="https://exportify.net" target="_blank" rel="noopener noreferrer">
+                        <a href="https://exportify.net" target="_blank" rel="noopener noreferrer"
+                           className="text-blue-600 underline font-medium hover:text-blue-700">
                           Exportify
                         </a>
                       </li>

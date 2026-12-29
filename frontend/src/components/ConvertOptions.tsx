@@ -64,7 +64,6 @@ export function ConvertOptions({
                   <span>{b.kbps} kbps</span>
                   <span className="text-xs text-slate-400">{sizeLabel}</span>
                 </div>
-                <span className="text-xs block mt-1">{t(`bitrate_${b.kbps}`)}</span>
               </button>
             )
           })}

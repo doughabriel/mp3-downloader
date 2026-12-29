@@ -223,7 +223,7 @@ export function Preview({ preview, analyzing, error, onAlternativeSelect, select
                         />
                       )}
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-[11px] font-medium text-slate-200">
+                        <p className="truncate text-[11px] font-medium text-slate-200 underline hover:text-blue-400">
                           {alt.title ?? '—'}
                         </p>
                         <div className="mt-0.5 flex items-center justify-between gap-2">

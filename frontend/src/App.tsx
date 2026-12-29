@@ -449,8 +449,87 @@ export default function App() {
                                 setPreviewError(null)
                                 try {
                                   const text = await file.text()
+
+                                  // Parse Exportify CSV format to compact "Artist - Title" lines
+                                  // Exportify columns: Track Name, Artist Name(s), Album Name, ISRC, Duration, Explicit, URI, ...
+                                  const lines = text.trim().split('\n')
+                                  if (lines.length < 2) {
+                                    throw new Error('File CSV vuoto')
+                                  }
+
+                                  const header = lines[0].toLowerCase()
+                                  const trackNameIdx = header.includes('track name') ? header.indexOf('track name') : -1
+                                  const artistIdx = header.includes('artist name') ? header.indexOf('artist name') : -1
+
+                                  let parsedTracks = ''
+                                  if (trackNameIdx !== -1 && artistIdx !== -1) {
+                                    // Exportify format with named columns
+                                    for (let i = 1; i < lines.length; i++) {
+                                      const line = lines[i].trim()
+                                      if (!line) continue
+
+                                      // Parse CSV with quoted fields
+                                      const fields: string[] = []
+                                      let current = ''
+                                      let inQuotes = false
+                                      for (let j = 0; j < line.length; j++) {
+                                        const ch = line[j]
+                                        if (ch === '"' && (j === 0 || line[j-1] !== '\\')) {
+                                          inQuotes = !inQuotes
+                                        } else if (ch === ',' && !inQuotes) {
+                                          fields.push(current)
+                                          current = ''
+                                        } else {
+                                          current += ch
+                                        }
+                                      }
+                                      fields.push(current)
+
+                                      const trackName = fields[trackNameIdx]?.trim() || ''
+                                      const artistName = fields[artistIdx]?.trim() || ''
+                                      if (trackName && artistName) {
+                                        parsedTracks += `${artistName} - ${trackName}\n`
+                                      }
+                                    }
+                                  } else {
+                                    // Fallback: try to parse as "Artist - Title" or "Track Name | Artist Name" or comma-separated
+                                    for (let i = 1; i < lines.length; i++) {
+                                      const line = lines[i].trim()
+                                      if (!line) continue
+
+                                      // Try various formats
+                                      let artist = ''
+                                      let title = ''
+
+                                      if (line.includes(' - ')) {
+                                        const parts = line.split(' - ')
+                                        artist = parts[0].trim()
+                                        title = parts.slice(1).join(' - ').trim()
+                                      } else if (line.includes(' | ')) {
+                                        const parts = line.split(' | ')
+                                        artist = parts[1]?.trim() || parts[0].trim()
+                                        title = parts[0]?.trim() || parts[1].trim()
+                                      } else if (line.includes(',')) {
+                                        const parts = line.split(',')
+                                        if (parts.length >= 2) {
+                                          // Assume first 2 columns are Artist, Title
+                                          artist = parts[0].trim()
+                                          title = parts[1].trim()
+                                        }
+                                      }
+
+                                      if (artist && title) {
+                                        parsedTracks += `${artist} - ${title}\n`
+                                      }
+                                    }
+                                  }
+
+                                  if (!parsedTracks.trim()) {
+                                    throw new Error('Nessuna traccia valida trovata nel file CSV')
+                                  }
+
                                   const res = await convertPlaylistManual(
-                                    url, bitrate, cleanTitle, text,
+                                    url, bitrate, cleanTitle, parsedTracks,
                                     preview.playlist_title ?? preview.title ?? '',
                                   )
                                   if (res.ok) {

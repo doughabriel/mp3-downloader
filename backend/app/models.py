@@ -119,7 +119,7 @@ class ManualPlaylistConvertRequest(BaseModel):
     playlist_title: str | None = Field(default=None)
     bitrate_kbps: str = Field(default="192", description="One of 128/192/320")
     clean_title: bool = Field(default=True)
-    manual_tracks: str = Field(..., min_length=1, max_length=20000)
+    manual_tracks: str = Field(..., min_length=1, max_length=2000000)
 
     @field_validator("bitrate_kbps")
     @classmethod

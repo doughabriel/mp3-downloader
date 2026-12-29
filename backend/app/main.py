@@ -315,36 +315,51 @@ async def playlist_convert_manual(request: Request, payload: ManualPlaylistConve
     """
     log.info("playlist convert-manual start: source=%s tracks_len=%d playlist_title=%s",
              payload.source_url, len(payload.manual_tracks), payload.playlist_title)
-    _guard_rate_limit(request, "playlist-convert")
-    items = await asyncio.to_thread(
-        engine.build_manual_playlist_items, payload.manual_tracks,
-    )
-    if not items:
-        return JSONResponse(
-            {"ok": False, "error_code": "no_tracks_selected",
-             "error_message": "Nessuna traccia valida: incolla brani nel formato "
-                              "'Artista - Titolo | 3:42', CSV o JSON."},
+    try:
+        _guard_rate_limit(request, "playlist-convert")
+        items = await asyncio.to_thread(
+            engine.build_manual_playlist_items, payload.manual_tracks,
         )
+        log.info("playlist convert-manual parsed: tracks_extracted=%d (input chars=%d)",
+                 len(items), len(payload.manual_tracks))
+        if not items:
+            log.warning("playlist convert-manual rejected: 0 tracks parsed from %d chars",
+                        len(payload.manual_tracks))
+            return JSONResponse(
+                {"ok": False, "error_code": "no_tracks_selected",
+                 "error_message": "Nessuna traccia valida: incolla brani nel formato "
+                                   "'Artista - Titolo | 3:42', CSV o JSON."},
+            )
 
-    # Build a preview-style dict that create_playlist_job expects.
-    preview = {
-        "kind": "playlist",
-        "playlist_id": None,
-        "playlist_title": payload.playlist_title,
-        "title": payload.playlist_title,
-        "playlist_count": len(items),
-        "playlist_items": items,
-        "source_url": payload.source_url,
-        "is_spotify": True,
-        # Manual tracks: YouTube matching was already applied per-track above,
-        # so the job downloads the matched YouTube URL directly.
-    }
+        # Build a preview-style dict that create_playlist_job expects.
+        preview = {
+            "kind": "playlist",
+            "playlist_id": None,
+            "playlist_title": payload.playlist_title,
+            "title": payload.playlist_title,
+            "playlist_count": len(items),
+            "playlist_items": items,
+            "source_url": payload.source_url,
+            "is_spotify": True,
+            # Manual tracks: YouTube matching was already applied per-track above,
+            # so the job downloads the matched YouTube URL directly.
+        }
 
-    pjob = engine.create_playlist_job(
-        payload.source_url, payload.bitrate_kbps, payload.clean_title, preview, None
-    )
-    asyncio.create_task(engine.run_playlist(pjob))
-    return {"ok": True, "job_id": pjob.job_id, "tracks": len(pjob.tracks), "preview": preview}
+        pjob = engine.create_playlist_job(
+            payload.source_url, payload.bitrate_kbps, payload.clean_title, preview, None
+        )
+        asyncio.create_task(engine.run_playlist(pjob))
+        log.info("playlist convert-manual queued: job_id=%s tracks=%d",
+                 pjob.job_id, len(pjob.tracks))
+        return {"ok": True, "job_id": pjob.job_id, "tracks": len(pjob.tracks), "preview": preview}
+    except Exception:
+        log.exception("playlist convert-manual failed: source=%s tracks_len=%d",
+                      payload.source_url, len(payload.manual_tracks))
+        return JSONResponse(
+            {"ok": False, "error_code": "internal_error",
+             "error_message": "Errore interno nell'avvio della coda manuale."},
+            status_code=500,
+        )
 
 
 # ---------------------------------------------------------------------------

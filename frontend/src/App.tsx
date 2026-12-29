@@ -359,7 +359,7 @@ export default function App() {
   const canConvert = preview?.manual_input_required
     ? false
     : (isPlaylist
-        ? ((preview?.playlist_items?.length ?? 0) > 0 && selected.size > 0)
+        ? ((preview?.playlist_items?.length ?? 0) > 0 && selected.size > 0 && playlistJobs.length === 0)
         : !!preview)
 
   return (

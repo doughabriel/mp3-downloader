@@ -611,6 +611,10 @@ class MediaEngine:
         self._jobs_lock = threading.Lock()
         self._active_files: set[Path] = set()
         self._files_lock = threading.Lock()
+        # Sticky flag: once the cookie source fails to load (locked DB,
+        # missing profile, ...) do not retry it on every track of a playlist.
+        # Reset by refresh_cookies() when a new source is configured.
+        self._cookie_failed = False
         self._ffmpeg_bin = self._resolve_ffmpeg(settings.ffmpeg_path)
         # Authentication via cookies: only effective in private modes.
         self.cookies = cookie_source_for_mode(
@@ -649,6 +653,8 @@ class MediaEngine:
         self.cookies = cookie_source_for_mode(
             browser=eff_browser, cookies_file=eff_file, mode=s.app_mode,
         )
+        # A freshly (re)configured source gets a fresh chance.
+        self._cookie_failed = False
         log.info("cookies refreshed: %s", self.cookies.summary)
 
     # -- helpers ------------------------------------------------------------
@@ -722,9 +728,13 @@ class MediaEngine:
 
         Raises the last DownloadError when every attempt fails.
         """
-        bases = [opts]
-        if self.cookies.enabled:
-            bases.append(self._strip_cookies(opts))
+        # Once the cookie source has failed to load this run (locked/missing
+        # browser DB), stop re-reading it on every track: skip straight to the
+        # no-cookie base. The flag is sticky for the whole run.
+        if self.cookies.enabled and not self._cookie_failed:
+            bases = [opts, self._strip_cookies(opts)]
+        else:
+            bases = [self._strip_cookies(opts)]
         last_exc: BaseException | None = None
         for base in bases:
             for client in (None, *self._CLIENT_FALLBACKS):
@@ -739,7 +749,9 @@ class MediaEngine:
                     detail = self._extract_yt_detail(str(exc))
                     tag = f"client={client}" if client else "default"
                     if self._is_cookie_failure(detail):
-                        log.warning("cookie load failed (%s): %s — falling back to no cookies", tag, detail[:300])
+                        if not self._cookie_failed:
+                            log.warning("cookie load failed (%s): %s — falling back to no cookies", tag, detail[:300])
+                            self._cookie_failed = True  # sticky: don't retry this run
                         break  # try the cookie-stripped base
                     if self._is_blocked(detail):
                         log.warning("HTTP 403/bot-check (%s): %s — trying next client", tag, detail[:200])
@@ -1465,30 +1477,44 @@ class MediaEngine:
         def _download_sync() -> dict[str, Any]:
             # Fallback chain: default cookies -> without cookies -> android/ios/
             # web_safari player clients, so a locked browser DB or a 403 never
-            # blocks the whole download.
-            bases = [opts]
-            if self.cookies.enabled:
-                bases.append(self._strip_cookies(opts))
+            # blocks the whole download. Once the cookie source has failed this
+            # run, skip re-reading it for every subsequent track.
+            if self.cookies.enabled and not self._cookie_failed:
+                bases = [opts, self._strip_cookies(opts)]
+            else:
+                bases = [self._strip_cookies(opts)]
+            # Format fallback: "bestaudio" can be unavailable on some videos
+            # (e.g. format rotated off); "best" still yields audio via the
+            # FFmpegExtractAudio postprocessor, so it is a safe last resort.
+            formats = ("bestaudio", "best")
             last_exc: BaseException | None = None
             for base in bases:
-                for client in (None, *self._CLIENT_FALLBACKS):
-                    o = dict(base)
-                    if client:
-                        o["extractor_args"] = {"youtube": {"player_client": [client]}}
-                    try:
-                        with yt_dlp.YoutubeDL(o) as ydl:
-                            info = ydl.extract_info(clean_url, download=True) or {}
-                            return info
-                    except yt_dlp.utils.DownloadError as exc:
-                        last_exc = exc
-                        detail = self._extract_yt_detail(str(exc))
-                        if self._is_cookie_failure(detail):
-                            log.warning("cookie load failed: %s — retrying without cookies", detail[:200])
-                            break
-                        if self._is_blocked(detail):
-                            log.warning("HTTP 403/bot-check (client=%s) — next client", client)
-                            continue
-                        raise
+                for fmt in formats:
+                    for client in (None, *self._CLIENT_FALLBACKS):
+                        o = dict(base)
+                        if client:
+                            o["extractor_args"] = {"youtube": {"player_client": [client]}}
+                        if fmt != "bestaudio":
+                            o["format"] = fmt
+                        try:
+                            with yt_dlp.YoutubeDL(o) as ydl:
+                                info = ydl.extract_info(clean_url, download=True) or {}
+                                return info
+                        except yt_dlp.utils.DownloadError as exc:
+                            last_exc = exc
+                            detail = self._extract_yt_detail(str(exc))
+                            if self._is_cookie_failure(detail):
+                                if not self._cookie_failed:
+                                    log.warning("cookie load failed: %s — retrying without cookies", detail[:200])
+                                    self._cookie_failed = True  # sticky: skip this run
+                                break
+                            if self._is_blocked(detail):
+                                log.warning("HTTP 403/bot-check (client=%s) — next client", client)
+                                continue
+                            if fmt == "bestaudio" and "not available" in detail.lower():
+                                log.warning("format %s unavailable: %s — trying next format", fmt, detail[:200])
+                                break  # retry the same client set with the next format
+                            raise
             assert last_exc is not None
             raise last_exc
 

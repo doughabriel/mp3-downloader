@@ -200,6 +200,26 @@ export async function convertPlaylistManual(
   })
 }
 
+// Explicit frontend error log: always console.error, and push to the backend
+// /api/frontend/error for the cmd log (best-effort if the fetch fails).
+export async function reportFrontendError(context: string, detail: unknown): Promise<void> {
+  console.error(`[frontend] ${context}:`, detail)
+  try {
+    await fetch(`${getApiBase()}/api/frontend/error`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        url: context,
+        method: 'report',
+        status: 'blocked',
+        message: typeof detail === 'string' ? detail : JSON.stringify(detail).slice(0, 2000),
+      }),
+    })
+  } catch (e) {
+    console.error(`[frontend] could not report ${context} to backend:`, (e as Error).message)
+  }
+}
+
 export function jobEventsUrl(jobId: string): string {
   return `${getApiBase()}/api/jobs/${jobId}/events`
 }

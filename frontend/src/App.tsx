@@ -18,6 +18,7 @@ import {
   convert,
   convertPlaylist,
   convertPlaylistManual,
+  reportFrontendError,
   type Preview as PreviewData,
 } from './api'
 import { ApiError } from './api'
@@ -220,7 +221,15 @@ export default function App() {
 
   const convertSelectedPlaylist = useCallback(
     async (indexes: number[] | null) => {
-      if (!preview) return
+      if (!preview) {
+        void reportFrontendError('convertSelectedPlaylist blocked', {
+          reason: 'preview is null/undefined',
+          url,
+          scope,
+          selectedCount: selected.size,
+        })
+        return
+      }
       try {
         setBusy(true)
         const res = await convertPlaylist(
@@ -236,9 +245,13 @@ export default function App() {
           ])
           setPreview(null)
         } else {
+          void reportFrontendError('convertSelectedPlaylist error response', {
+            url, indexes, error_code: res.error_code, error_message: res.error_message,
+          })
           setPreviewError(formatError('it', res.error_code, res.error_message))
         }
       } catch (e) {
+        void reportFrontendError('convertSelectedPlaylist throw', e)
         setPreviewError(
           e instanceof ApiError
             ? formatError('it', e.code, e.message)
@@ -248,7 +261,7 @@ export default function App() {
         setBusy(false)
       }
     },
-    [preview, url, bitrate, cleanTitle],
+    [preview, url, bitrate, cleanTitle, scope, selected],
   )
 
   const onJobFinished = useCallback(
@@ -536,9 +549,13 @@ export default function App() {
                                       setSelected(new Set(res.preview.playlist_items.map((it) => it.index)))
                                     }
                                   } else {
+                                    void reportFrontendError('convertPlaylistManual error response', {
+                                      error_code: res.error_code, error_message: res.error_message,
+                                    })
                                     setPreviewError(formatError(lang, res.error_code, res.error_message))
                                   }
                                 } catch (err) {
+                                  void reportFrontendError('CSV import error', err)
                                   setPreviewError(err instanceof ApiError ? formatError(lang, err.code, err.message) : String(err))
                                 } finally {
                                   setBusy(false)

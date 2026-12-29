@@ -278,6 +278,9 @@ async def convert(request: Request, payload: ConvertRequest) -> dict:
 
 @app.post("/api/playlist/convert")
 async def playlist_convert(request: Request, payload: PlaylistConvertRequest) -> dict:
+    log.info("playlist convert start: url=%s bitrate=%s indexes=%s",
+             payload.url, payload.bitrate_kbps,
+             payload.track_indexes if payload.track_indexes is None else f"<{len(payload.track_indexes)}>")
     _guard_rate_limit(request, "playlist-convert")
     try:
         preview = await engine.analyze(payload.url)
@@ -310,6 +313,8 @@ async def playlist_convert_manual(request: Request, payload: ManualPlaylistConve
     YouTube matching algorithm, and a normal playlist job is created from the
     resulting items. No Spotify extraction happens — the user supplies the list.
     """
+    log.info("playlist convert-manual start: source=%s tracks_len=%d playlist_title=%s",
+             payload.source_url, len(payload.manual_tracks), payload.playlist_title)
     _guard_rate_limit(request, "playlist-convert")
     items = await asyncio.to_thread(
         engine.build_manual_playlist_items, payload.manual_tracks,

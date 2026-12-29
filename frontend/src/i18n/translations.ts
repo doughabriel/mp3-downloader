@@ -81,6 +81,20 @@ const it: Dict = {
   sample_copy_failed: "Impossibile copiare l'esempio",
   err_invalid_spotify_url: "URL Spotify non valido",
   err_spotify_not_supported: "Spotify non supportato",
+  // UI for PlaylistPreview.tsx
+  settings: "Impostazioni",
+  theme_dark: "Tema scuro",
+  playlist_items_count: "{n} tracce",
+  selected_count: "{n} selezionate su {total}",
+  select_all: "Seleziona tutto",
+  deselect_all: "Deseleziona tutto",
+  selected_only: "Solo selezionate",
+  all_tracks: "Tutte le tracce",
+  // Bitrate labels
+  bitrate_128: "128 kbps",
+  bitrate_192: "192 kbps",
+  bitrate_256: "256 kbps",
+  bitrate_320: "320 kbps",
 };
 
 const en: Dict = {
@@ -157,6 +171,20 @@ const en: Dict = {
   sample_copy_failed: "Failed to copy example",
   err_invalid_spotify_url: "Invalid Spotify URL",
   err_spotify_not_supported: "Spotify not supported",
+  // UI for PlaylistPreview.tsx
+  settings: "Settings",
+  theme_dark: "Dark theme",
+  playlist_items_count: "{n} tracks",
+  selected_count: "{n} selected of {total}",
+  select_all: "Select all",
+  deselect_all: "Deselect all",
+  selected_only: "Selected only",
+  all_tracks: "All tracks",
+  // Bitrate labels
+  bitrate_128: "128 kbps",
+  bitrate_192: "192 kbps",
+  bitrate_256: "256 kbps",
+  bitrate_320: "320 kbps",
 };
 
 export const translations: Record<Lang, Dict> = { it, en };

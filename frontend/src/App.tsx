@@ -439,7 +439,7 @@ export default function App() {
                             // The backend parses it and matches each track on YouTube.
                             const input = document.createElement('input')
                             input.type = 'file'
-                            input.accept = '.csv,.json'
+                            input.accept = '.csv'
                             input.onchange = async (e) => {
                               const target = e.target as HTMLInputElement
                               const file = target.files?.[0]
